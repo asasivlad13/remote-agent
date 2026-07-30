@@ -10,14 +10,24 @@ public class GStreamerProcessManager {
 
     private static final String GST_PROCESS_NAME = "gst-launch-1.0.exe";
 
+    private final ProcessRunner processRunner;
+
     private Process process;
+
+    public GStreamerProcessManager() {
+        this(new ProcessRunner());
+    }
+
+    public GStreamerProcessManager(ProcessRunner processRunner) {
+        this.processRunner = processRunner;
+    }
 
     public synchronized void start(List<String> command,
                                    String gstLaunchPath,
                                    String streamName) throws IOException {
-        File exe = new File(gstLaunchPath);
+        File executableFile = new File(gstLaunchPath);
 
-        if (!exe.exists()) {
+        if (!executableFile.exists()) {
             throw new IOException("gst-launch-1.0.exe not found: " + gstLaunchPath);
         }
 
@@ -31,10 +41,10 @@ public class GStreamerProcessManager {
         System.out.println("Starting GStreamer command:");
         System.out.println(String.join(" ", command));
 
-        ProcessBuilder processBuilder = new ProcessBuilder(command);
-        processBuilder.redirectErrorStream(true);
-
-        process = processBuilder.start();
+        process = processRunner.start(
+                command,
+                executableFile.getParentFile()
+        );
 
         startLogReader(process, streamName);
 
@@ -58,6 +68,10 @@ public class GStreamerProcessManager {
             process = null;
 
             stopOldProcesses();
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            System.err.println("GStreamer stop interrupted");
 
         } catch (Exception e) {
             System.err.println("GStreamer stop error: " + e.getMessage());
@@ -88,7 +102,9 @@ public class GStreamerProcessManager {
                 }
 
             } catch (Exception e) {
-                System.err.println("GStreamer log read error: " + e.getMessage());
+                if (processToRead.isAlive()) {
+                    System.err.println("GStreamer log read error: " + e.getMessage());
+                }
             }
         }, "gstreamer-log-reader");
 
@@ -98,15 +114,30 @@ public class GStreamerProcessManager {
 
     private void stopOldProcesses() {
         try {
-            new ProcessBuilder("taskkill", "/F", "/IM", GST_PROCESS_NAME)
-                    .redirectErrorStream(true)
-                    .start()
-                    .waitFor();
+            Process cleanupProcess = processRunner.start(
+                    "taskkill",
+                    "/F",
+                    "/IM",
+                    GST_PROCESS_NAME
+            );
 
-            System.out.println("Checked and stopped old " + GST_PROCESS_NAME + " processes");
+            cleanupProcess.waitFor();
+
+            System.out.println(
+                    "Checked and stopped old " + GST_PROCESS_NAME + " processes"
+            );
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            System.out.println("GStreamer cleanup interrupted");
 
         } catch (Exception e) {
-            System.out.println("Could not stop old " + GST_PROCESS_NAME + " processes: " + e.getMessage());
+            System.out.println(
+                    "Could not stop old "
+                            + GST_PROCESS_NAME
+                            + " processes: "
+                            + e.getMessage()
+            );
         }
     }
 }
