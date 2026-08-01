@@ -1,7 +1,6 @@
 package com.agent.gamepad.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -9,26 +8,49 @@ import java.io.File;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 public class VirtualGamepadService {
 
-    private final ObjectMapper mapper = new ObjectMapper();
+    private static final String CONNECT_COMMAND =
+            "{\"type\":\"connect\"}";
+
+    private static final String DISCONNECT_COMMAND =
+            "{\"type\":\"disconnect\"}";
+
+    private static final String EXIT_COMMAND =
+            "{\"type\":\"exit\"}";
+
+    private final GamepadHelperLocator helperLocator;
+    private final GamepadStateMapper stateMapper;
 
     private Process process;
     private BufferedWriter writer;
     private boolean connected;
 
+    public VirtualGamepadService() {
+        this(
+                new GamepadHelperLocator(),
+                new GamepadStateMapper()
+        );
+    }
+
+    public VirtualGamepadService(GamepadHelperLocator helperLocator,
+                                 GamepadStateMapper stateMapper) {
+        this.helperLocator = helperLocator;
+        this.stateMapper = stateMapper;
+    }
+
     public synchronized void connect() {
         ensureStarted();
 
         if (writer == null) {
-            System.out.println("✗ Gamepad helper writer is not ready");
+            System.out.println(
+                    "✗ Gamepad helper writer is not ready"
+            );
             return;
         }
 
-        sendRaw("{\"type\":\"connect\"}");
+        sendRaw(CONNECT_COMMAND);
         connected = true;
     }
 
@@ -36,58 +58,33 @@ public class VirtualGamepadService {
         ensureStarted();
 
         if (writer == null) {
-            System.out.println("✗ Gamepad helper writer is not ready, state skipped");
+            System.out.println(
+                    "✗ Gamepad helper writer is not ready, state skipped"
+            );
             return;
         }
 
         if (!connected) {
-            sendRaw("{\"type\":\"connect\"}");
+            sendRaw(CONNECT_COMMAND);
             connected = true;
         }
 
         try {
-            Map<String, Object> state = new LinkedHashMap<>();
-            state.put("type", "state");
-
-            state.put("lx", getDouble(json, "lx"));
-            state.put("ly", getDouble(json, "ly"));
-            state.put("rx", getDouble(json, "rx"));
-            state.put("ry", getDouble(json, "ry"));
-
-            state.put("lt", getDouble(json, "lt"));
-            state.put("rt", getDouble(json, "rt"));
-
-            state.put("a", getBool(json, "a"));
-            state.put("b", getBool(json, "b"));
-            state.put("x", getBool(json, "x"));
-            state.put("y", getBool(json, "y"));
-
-            state.put("lb", getBool(json, "lb"));
-            state.put("rb", getBool(json, "rb"));
-
-            state.put("back", getBool(json, "back"));
-            state.put("start", getBool(json, "start"));
-            state.put("guide", getBool(json, "guide"));
-
-            state.put("ls", getBool(json, "ls"));
-            state.put("rs", getBool(json, "rs"));
-
-            state.put("dpadUp", getBool(json, "dpadUp"));
-            state.put("dpadDown", getBool(json, "dpadDown"));
-            state.put("dpadLeft", getBool(json, "dpadLeft"));
-            state.put("dpadRight", getBool(json, "dpadRight"));
-
-            sendRaw(mapper.writeValueAsString(state));
+            String stateJson = stateMapper.toJson(json);
+            sendRaw(stateJson);
 
         } catch (Exception e) {
-            System.out.println("✗ Failed to apply gamepad state: " + e.getMessage());
+            System.out.println(
+                    "✗ Failed to apply gamepad state: "
+                            + e.getMessage()
+            );
             e.printStackTrace();
         }
     }
 
     public synchronized void disconnect() {
         if (writer != null) {
-            sendRaw("{\"type\":\"disconnect\"}");
+            sendRaw(DISCONNECT_COMMAND);
         }
 
         connected = false;
@@ -96,8 +93,8 @@ public class VirtualGamepadService {
     public synchronized void shutdown() {
         try {
             if (writer != null) {
-                sendRaw("{\"type\":\"disconnect\"}");
-                sendRaw("{\"type\":\"exit\"}");
+                sendRaw(DISCONNECT_COMMAND);
+                sendRaw(EXIT_COMMAND);
             }
         } catch (Exception ignored) {
         }
@@ -116,7 +113,9 @@ public class VirtualGamepadService {
 
     private synchronized void ensureStarted() {
         try {
-            if (process != null && process.isAlive() && writer != null) {
+            if (process != null
+                    && process.isAlive()
+                    && writer != null) {
                 return;
             }
 
@@ -124,18 +123,26 @@ public class VirtualGamepadService {
             writer = null;
             connected = false;
 
-            File helperFile = resolveHelperFile();
+            File helperFile = helperLocator.locate();
 
-            System.out.println("Gamepad helper expected path: " + helperFile.getAbsolutePath());
+            System.out.println(
+                    "Gamepad helper expected path: "
+                            + helperFile.getAbsolutePath()
+            );
 
             if (!helperFile.exists()) {
-                System.out.println("✗ Gamepad helper not found: " + helperFile.getAbsolutePath());
+                System.out.println(
+                        "✗ Gamepad helper not found: "
+                                + helperFile.getAbsolutePath()
+                );
                 return;
             }
 
             File helperDirectory = helperFile.getParentFile();
 
-            ProcessBuilder processBuilder = new ProcessBuilder(helperFile.getAbsolutePath());
+            ProcessBuilder processBuilder =
+                    new ProcessBuilder(helperFile.getAbsolutePath());
+
             processBuilder.directory(helperDirectory);
             processBuilder.redirectErrorStream(true);
 
@@ -148,65 +155,71 @@ public class VirtualGamepadService {
                     )
             );
 
-            Thread logThread = new Thread(() -> readHelperOutput(process), "gamepad-helper-log");
+            Process startedProcess = process;
+
+            Thread logThread = new Thread(
+                    () -> readHelperOutput(startedProcess),
+                    "gamepad-helper-log"
+            );
             logThread.setDaemon(true);
             logThread.start();
 
-            Thread exitThread = new Thread(() -> waitHelperExit(process), "gamepad-helper-exit");
+            Thread exitThread = new Thread(
+                    () -> waitHelperExit(startedProcess),
+                    "gamepad-helper-exit"
+            );
             exitThread.setDaemon(true);
             exitThread.start();
 
-            System.out.println("✓ Gamepad helper process started: " + helperFile.getAbsolutePath());
+            System.out.println(
+                    "✓ Gamepad helper process started: "
+                            + helperFile.getAbsolutePath()
+            );
 
         } catch (Exception e) {
-            System.out.println("✗ Failed to start gamepad helper: " + e.getMessage());
+            System.out.println(
+                    "✗ Failed to start gamepad helper: "
+                            + e.getMessage()
+            );
             e.printStackTrace();
+
             process = null;
             writer = null;
             connected = false;
         }
     }
 
-    private File resolveHelperFile() {
-        File byWorkingDirectory = new File(
-                System.getProperty("user.dir"),
-                "gamepad-helper" + File.separator + "GamepadHelper.exe"
-        );
-
-        if (byWorkingDirectory.exists()) {
-            return byWorkingDirectory;
-        }
-
-        return new File(
-                "C:" + File.separator +
-                        "Users" + File.separator +
-                        "асаси" + File.separator +
-                        "Desktop" + File.separator +
-                        "remote-agentV" + File.separator +
-                        "gamepad-helper" + File.separator +
-                        "GamepadHelper.exe"
-        );
-    }
-
     private void readHelperOutput(Process processToRead) {
         try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(processToRead.getInputStream(), StandardCharsets.UTF_8)
+                new InputStreamReader(
+                        processToRead.getInputStream(),
+                        StandardCharsets.UTF_8
+                )
         )) {
             String line;
 
             while ((line = reader.readLine()) != null) {
-                System.out.println("[gamepad-helper] " + line);
+                System.out.println(
+                        "[gamepad-helper] " + line
+                );
             }
 
         } catch (Exception e) {
-            System.out.println("[gamepad-helper] output read stopped: " + e.getMessage());
+            System.out.println(
+                    "[gamepad-helper] output read stopped: "
+                            + e.getMessage()
+            );
         }
     }
 
     private void waitHelperExit(Process processToWait) {
         try {
             int exitCode = processToWait.waitFor();
-            System.out.println("[gamepad-helper] process exited with code " + exitCode);
+
+            System.out.println(
+                    "[gamepad-helper] process exited with code "
+                            + exitCode
+            );
 
             synchronized (this) {
                 if (process == processToWait) {
@@ -215,15 +228,29 @@ public class VirtualGamepadService {
                     connected = false;
                 }
             }
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            System.out.println(
+                    "[gamepad-helper] wait interrupted"
+            );
+
         } catch (Exception e) {
-            System.out.println("[gamepad-helper] wait failed: " + e.getMessage());
+            System.out.println(
+                    "[gamepad-helper] wait failed: "
+                            + e.getMessage()
+            );
         }
     }
 
     private void sendRaw(String json) {
         try {
             if (writer == null) {
-                System.out.println("✗ Gamepad helper writer is null, cannot send: " + json);
+                System.out.println(
+                        "✗ Gamepad helper writer is null, cannot send: "
+                                + json
+                );
                 return;
             }
 
@@ -232,15 +259,13 @@ public class VirtualGamepadService {
             writer.flush();
 
         } catch (Exception e) {
-            System.out.println("✗ Failed to send to gamepad helper: " + e.getMessage());
+            System.out.println(
+                    "✗ Failed to send to gamepad helper: "
+                            + e.getMessage()
+            );
             e.printStackTrace();
 
-            try {
-                if (process != null) {
-                    process.destroy();
-                }
-            } catch (Exception ignored) {
-            }
+            destroyFailedProcess();
 
             process = null;
             writer = null;
@@ -248,13 +273,12 @@ public class VirtualGamepadService {
         }
     }
 
-    private double getDouble(JsonNode json, String field) {
-        return json.has(field) && json.get(field).isNumber()
-                ? json.get(field).asDouble()
-                : 0.0;
-    }
-
-    private boolean getBool(JsonNode json, String field) {
-        return json.has(field) && json.get(field).asBoolean(false);
+    private void destroyFailedProcess() {
+        try {
+            if (process != null && process.isAlive()) {
+                process.destroy();
+            }
+        } catch (Exception ignored) {
+        }
     }
 }
