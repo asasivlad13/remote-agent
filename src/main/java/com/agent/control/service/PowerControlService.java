@@ -1,14 +1,30 @@
 package com.agent.control.service;
 
+import com.agent.system.PowerShellService;
+import com.agent.system.ShellCommandService;
 import com.agent.ui.service.BlackoutWindow;
 import com.agent.video.VideoStreamService;
 
 public class PowerControlService {
 
     private final VideoStreamService videoStreamService;
+    private final ShellCommandService shellCommandService;
+    private final PowerShellService powerShellService;
 
     public PowerControlService(VideoStreamService videoStreamService) {
+        this(
+                videoStreamService,
+                new ShellCommandService(),
+                new PowerShellService()
+        );
+    }
+
+    public PowerControlService(VideoStreamService videoStreamService,
+                               ShellCommandService shellCommandService,
+                               PowerShellService powerShellService) {
         this.videoStreamService = videoStreamService;
+        this.shellCommandService = shellCommandService;
+        this.powerShellService = powerShellService;
     }
 
     public void activateSoftSleep() {
@@ -19,7 +35,7 @@ public class PowerControlService {
 
             Thread.sleep(1000);
 
-            runCommand("powercfg /setactive SCHEME_MIN");
+            shellCommandService.run("powercfg /setactive SCHEME_MIN");
 
             limitCpuForSleep();
             enableUsbSelectiveSuspend();
@@ -31,7 +47,10 @@ public class PowerControlService {
 
             BlackoutWindow.showBlackout();
 
-            System.out.println("✓ Smart sleep: blackout enabled, brightness 0, video stopped, sound muted, CPU limited, power saver enabled");
+            System.out.println(
+                    "✓ Smart sleep: blackout enabled, brightness 0, video stopped, " +
+                            "sound muted, CPU limited, power saver enabled"
+            );
 
         } catch (Exception e) {
             System.err.println("Ошибка умного сна: " + e.getMessage());
@@ -49,7 +68,7 @@ public class PowerControlService {
 
             setBrightness(70);
 
-            runCommand("powercfg /setactive SCHEME_BALANCED");
+            shellCommandService.run("powercfg /setactive SCHEME_BALANCED");
 
             restoreCpuAfterWake();
             disableUsbSelectiveSuspend();
@@ -59,7 +78,10 @@ public class PowerControlService {
 
             startVideoStream();
 
-            System.out.println("✓ Smart wake: blackout disabled, brightness restored, sound enabled, CPU restored, video restarted");
+            System.out.println(
+                    "✓ Smart wake: blackout disabled, brightness restored, " +
+                            "sound enabled, CPU restored, video restarted"
+            );
 
         } catch (Exception e) {
             System.err.println("Ошибка умного пробуждения: " + e.getMessage());
@@ -67,115 +89,163 @@ public class PowerControlService {
         }
     }
 
-    private void runCommand(String command) throws Exception {
-        new ProcessBuilder("cmd.exe", "/c", command)
-                .redirectErrorStream(true)
-                .start();
-    }
-
-    private void runPowerShell(String script) throws Exception {
-        new ProcessBuilder(
-                "powershell.exe",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                script
-        ).redirectErrorStream(true).start();
-    }
-
     private void setBrightness(int value) {
         try {
             String script =
-                    "$brightness = Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods; " +
-                            "if ($brightness -ne $null) { $brightness.WmiSetBrightness(1, " + value + "); }";
+                    "$brightness = Get-WmiObject -Namespace root/WMI " +
+                            "-Class WmiMonitorBrightnessMethods; " +
+                            "if ($brightness -ne $null) { " +
+                            "$brightness.WmiSetBrightness(1, " + value + "); }";
 
-            runPowerShell(script);
+            powerShellService.run(script);
+
         } catch (Exception e) {
-            System.err.println("Brightness change failed: " + e.getMessage());
+            System.err.println(
+                    "Brightness change failed: " + e.getMessage()
+            );
         }
     }
 
     private void enableUsbSelectiveSuspend() {
         try {
-            runCommand("powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 1");
-            runCommand("powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 1");
-            runCommand("powercfg /SETACTIVE SCHEME_CURRENT");
+            shellCommandService.run(
+                    "powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 1"
+            );
+            shellCommandService.run(
+                    "powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 1"
+            );
+            shellCommandService.run(
+                    "powercfg /SETACTIVE SCHEME_CURRENT"
+            );
+
             System.out.println("✓ USB selective suspend enabled");
+
         } catch (Exception e) {
-            System.err.println("USB selective suspend enable failed: " + e.getMessage());
+            System.err.println(
+                    "USB selective suspend enable failed: " + e.getMessage()
+            );
         }
     }
 
     private void disableUsbSelectiveSuspend() {
         try {
-            runCommand("powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 0");
-            runCommand("powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 0");
-            runCommand("powercfg /SETACTIVE SCHEME_CURRENT");
+            shellCommandService.run(
+                    "powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 0"
+            );
+            shellCommandService.run(
+                    "powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 0"
+            );
+            shellCommandService.run(
+                    "powercfg /SETACTIVE SCHEME_CURRENT"
+            );
+
             System.out.println("✓ USB selective suspend disabled");
+
         } catch (Exception e) {
-            System.err.println("USB selective suspend disable failed: " + e.getMessage());
+            System.err.println(
+                    "USB selective suspend disable failed: " + e.getMessage()
+            );
         }
     }
 
     private void limitCpuForSleep() {
         try {
-            runCommand("powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 30");
-            runCommand("powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 30");
-            runCommand("powercfg /SETACTIVE SCHEME_CURRENT");
+            shellCommandService.run(
+                    "powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 30"
+            );
+            shellCommandService.run(
+                    "powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 30"
+            );
+            shellCommandService.run(
+                    "powercfg /SETACTIVE SCHEME_CURRENT"
+            );
+
             System.out.println("✓ CPU limited to 30%");
+
         } catch (Exception e) {
-            System.err.println("CPU limit failed: " + e.getMessage());
+            System.err.println(
+                    "CPU limit failed: " + e.getMessage()
+            );
         }
     }
 
     private void restoreCpuAfterWake() {
         try {
-            runCommand("powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100");
-            runCommand("powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100");
-            runCommand("powercfg /SETACTIVE SCHEME_CURRENT");
+            shellCommandService.run(
+                    "powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100"
+            );
+            shellCommandService.run(
+                    "powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100"
+            );
+            shellCommandService.run(
+                    "powercfg /SETACTIVE SCHEME_CURRENT"
+            );
+
             System.out.println("✓ CPU restored to 100%");
+
         } catch (Exception e) {
-            System.err.println("CPU restore failed: " + e.getMessage());
+            System.err.println(
+                    "CPU restore failed: " + e.getMessage()
+            );
         }
     }
 
     private void muteSound() {
         try {
-            runCommand("C:\\Windows\\nircmd.exe mutesysvolume 1");
+            shellCommandService.run(
+                    "C:\\Windows\\nircmd.exe mutesysvolume 1"
+            );
+
             System.out.println("✓ Sound muted");
+
         } catch (Exception e) {
-            System.err.println("Mute sound failed: " + e.getMessage());
+            System.err.println(
+                    "Mute sound failed: " + e.getMessage()
+            );
         }
     }
 
     private void unmuteSound() {
         try {
-            runCommand("C:\\Windows\\nircmd.exe mutesysvolume 0");
+            shellCommandService.run(
+                    "C:\\Windows\\nircmd.exe mutesysvolume 0"
+            );
+
             System.out.println("✓ Sound unmuted");
+
         } catch (Exception e) {
-            System.err.println("Unmute sound failed: " + e.getMessage());
+            System.err.println(
+                    "Unmute sound failed: " + e.getMessage()
+            );
         }
     }
 
     private void stopVideoStream() {
         try {
-            if (videoStreamService != null && videoStreamService.isRunning()) {
+            if (videoStreamService != null
+                    && videoStreamService.isRunning()) {
                 videoStreamService.stop();
             }
+
         } catch (Exception e) {
-            System.err.println("Video stream stop failed: " + e.getMessage());
+            System.err.println(
+                    "Video stream stop failed: " + e.getMessage()
+            );
             e.printStackTrace();
         }
     }
 
     private void startVideoStream() {
         try {
-            if (videoStreamService != null && !videoStreamService.isRunning()) {
+            if (videoStreamService != null
+                    && !videoStreamService.isRunning()) {
                 videoStreamService.start();
             }
+
         } catch (Exception e) {
-            System.err.println("Video stream start failed: " + e.getMessage());
+            System.err.println(
+                    "Video stream start failed: " + e.getMessage()
+            );
             e.printStackTrace();
         }
     }
