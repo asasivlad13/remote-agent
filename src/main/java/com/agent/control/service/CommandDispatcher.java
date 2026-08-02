@@ -1,6 +1,13 @@
 package com.agent.control.service;
 
 import com.agent.command.CommandHandler;
+import com.agent.command.handler.FileCancelHandler;
+import com.agent.command.handler.FileChunkHandler;
+import com.agent.command.handler.FileDownloadHandler;
+import com.agent.command.handler.FileEndHandler;
+import com.agent.command.handler.FilePauseHandler;
+import com.agent.command.handler.FileResumeHandler;
+import com.agent.command.handler.FileStartHandler;
 import com.agent.command.handler.GamepadConnectHandler;
 import com.agent.command.handler.GamepadDisconnectHandler;
 import com.agent.command.handler.GamepadStateHandler;
@@ -25,8 +32,6 @@ public class CommandDispatcher {
     private final Map<String, CommandHandler> handlers =
             new HashMap<>();
 
-    private final FileCommandService fileCommandService;
-
     public CommandDispatcher(
             MouseControlService mouseControlService,
             KeyboardControlService keyboardControlService,
@@ -34,43 +39,30 @@ public class CommandDispatcher {
             FileCommandService fileCommandService,
             VirtualGamepadService virtualGamepadService) {
 
-        this.fileCommandService = fileCommandService;
-
         registerHandlers(
                 List.of(
-                        new MouseMoveHandler(
-                                mouseControlService
-                        ),
-                        new MouseClickHandler(
-                                mouseControlService
-                        ),
-                        new MouseWheelHandler(
-                                mouseControlService
-                        ),
-                        new KeyPressHandler(
-                                keyboardControlService
-                        ),
-                        new KeyReleaseHandler(
-                                keyboardControlService
-                        ),
-                        new KeyComboHandler(
-                                keyboardControlService
-                        ),
-                        new GamepadConnectHandler(
-                                virtualGamepadService
-                        ),
-                        new GamepadStateHandler(
-                                virtualGamepadService
-                        ),
-                        new GamepadDisconnectHandler(
-                                virtualGamepadService
-                        ),
-                        new SoftSleepHandler(
-                                powerControlService
-                        ),
-                        new SoftWakeHandler(
-                                powerControlService
-                        )
+                        new MouseMoveHandler(mouseControlService),
+                        new MouseClickHandler(mouseControlService),
+                        new MouseWheelHandler(mouseControlService),
+
+                        new KeyPressHandler(keyboardControlService),
+                        new KeyReleaseHandler(keyboardControlService),
+                        new KeyComboHandler(keyboardControlService),
+
+                        new GamepadConnectHandler(virtualGamepadService),
+                        new GamepadStateHandler(virtualGamepadService),
+                        new GamepadDisconnectHandler(virtualGamepadService),
+
+                        new SoftSleepHandler(powerControlService),
+                        new SoftWakeHandler(powerControlService),
+
+                        new FileStartHandler(fileCommandService),
+                        new FileChunkHandler(fileCommandService),
+                        new FileEndHandler(fileCommandService),
+                        new FileDownloadHandler(fileCommandService),
+                        new FilePauseHandler(fileCommandService),
+                        new FileResumeHandler(fileCommandService),
+                        new FileCancelHandler(fileCommandService)
                 )
         );
 
@@ -91,17 +83,18 @@ public class CommandDispatcher {
             return;
         }
 
-        CommandHandler handler = handlers.get(action);
+        CommandHandler handler =
+                handlers.get(action);
 
-        if (handler != null) {
-            handler.handle(json);
+        if (handler == null) {
+            AgentLog.warn(
+                    "Неизвестная команда агента: "
+                            + action
+            );
             return;
         }
 
-        dispatchFileCommand(
-                action,
-                json
-        );
+        handler.handle(json);
     }
 
     private void registerHandlers(
@@ -110,59 +103,21 @@ public class CommandDispatcher {
         for (CommandHandler handler : commandHandlers) {
             String action = handler.getAction();
 
-            if (handlers.containsKey(action)) {
-                AgentLog.warn(
-                        "Обработчик команды уже зарегистрирован: "
-                                + action
+            if (action == null || action.isBlank()) {
+                throw new IllegalArgumentException(
+                        "Обработчик команды содержит пустое действие"
                 );
             }
 
-            handlers.put(
-                    action,
-                    handler
-            );
-        }
-    }
+            CommandHandler previousHandler =
+                    handlers.put(action, handler);
 
-    private void dispatchFileCommand(
-            String action,
-            JsonNode json) throws Exception {
-
-        switch (action) {
-            case "FILE_START":
-                fileCommandService.handleFileStart(json);
-                break;
-
-            case "FILE_CHUNK":
-                fileCommandService.handleFileChunk(json);
-                break;
-
-            case "FILE_END":
-                fileCommandService.handleFileEnd(json);
-                break;
-
-            case "FILE_DOWNLOAD":
-                fileCommandService.handleFileDownload(json);
-                break;
-
-            case "FILE_PAUSE":
-                fileCommandService.handleFilePause(json);
-                break;
-
-            case "FILE_RESUME":
-                fileCommandService.handleFileResume(json);
-                break;
-
-            case "FILE_CANCEL":
-                fileCommandService.handleFileCancel(json);
-                break;
-
-            default:
-                AgentLog.warn(
-                        "Неизвестная команда агента: "
+            if (previousHandler != null) {
+                throw new IllegalStateException(
+                        "Для команды уже зарегистрирован обработчик: "
                                 + action
                 );
-                break;
+            }
         }
     }
 }
