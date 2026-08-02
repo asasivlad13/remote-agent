@@ -1,6 +1,7 @@
 package com.agent;
 
 import com.agent.app.AgentBootstrap;
+import com.agent.logging.AgentLog;
 
 public class AgentApplication {
 
@@ -9,10 +10,19 @@ public class AgentApplication {
             new AgentBootstrap().start();
 
         } catch (Exception e) {
-            System.err.println(
-                    "✗ Fatal error: " + e.getMessage()
+            AgentLog.error(
+                    "Критическая ошибка запуска агента: "
+                            + safeMessage(e),
+                    e
             );
-            e.printStackTrace();
         }
+    }
+
+    private static String safeMessage(Exception exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }

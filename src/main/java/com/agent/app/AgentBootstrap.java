@@ -2,6 +2,7 @@ package com.agent.app;
 
 import com.agent.auth.service.AuthClient;
 import com.agent.config.AgentConfig;
+import com.agent.logging.AgentLog;
 import com.agent.network.client.AgentWebSocketClient;
 import com.agent.network.service.MacAddressProvider;
 import com.agent.video.VideoStreamService;
@@ -41,8 +42,8 @@ public class AgentBootstrap {
         String macAddress =
                 MacAddressProvider.getMacAddress();
 
-        System.out.println(
-                "✓ MAC Address: " + macAddress
+        AgentLog.success(
+                "MAC-адрес определён: " + macAddress
         );
 
         return macAddress;
@@ -54,7 +55,9 @@ public class AgentBootstrap {
         String token =
                 new AuthClient(config).getToken();
 
-        System.out.println("✓ Token obtained");
+        AgentLog.success(
+                "Токен авторизации получен"
+        );
 
         return token;
     }
@@ -63,6 +66,9 @@ public class AgentBootstrap {
             AgentConfig config) {
 
         if (!config.isVideoEnabled()) {
+            AgentLog.info(
+                    "Видеотрансляция отключена конфигурацией"
+            );
             return null;
         }
 
@@ -79,7 +85,13 @@ public class AgentBootstrap {
                         config.getGstreamerWebServerPort()
                 );
 
-        return new VideoStreamService(gstreamerManager);
+        AgentLog.info(
+                "Сервис видеотрансляции создан"
+        );
+
+        return new VideoStreamService(
+                gstreamerManager
+        );
     }
 
     private AgentWebSocketClient createWebSocketClient(
@@ -87,6 +99,10 @@ public class AgentBootstrap {
             String macAddress,
             String token,
             VideoStreamService videoStreamService) {
+
+        AgentLog.info(
+                "Создание WebSocket-клиента агента"
+        );
 
         return new AgentWebSocketClient(
                 config.getWsUrl(),
@@ -100,79 +116,77 @@ public class AgentBootstrap {
     }
 
     private void printHeader() {
-        System.out.println(
-                "========================================="
-        );
-        System.out.println(
+        AgentLog.separator();
+        AgentLog.raw(
                 "     Remote PC Agent v2.0"
         );
-        System.out.println(
-                "========================================="
-        );
+        AgentLog.separator();
     }
 
     private void printConfig(AgentConfig config) {
-        System.out.println("✓ Config loaded");
+        AgentLog.success(
+                "Конфигурация загружена"
+        );
 
-        System.out.println(
-                "  Server WS: "
+        AgentLog.info(
+                "Server WS: "
                         + config.getWsUrl()
         );
 
-        System.out.println(
-                "  PC Name: "
+        AgentLog.info(
+                "PC name: "
                         + config.getPcName()
         );
 
-        System.out.println(
-                "  Video enabled: "
+        AgentLog.info(
+                "Video enabled: "
                         + config.isVideoEnabled()
         );
 
-        System.out.println(
-                "  Video public url: "
+        AgentLog.info(
+                "Video public URL: "
                         + config.getVideoPublicUrl()
         );
 
-        System.out.println(
-                "  Video stream name: "
+        AgentLog.info(
+                "Video stream name: "
                         + config.getVideoStreamName()
         );
 
-        System.out.println(
-                "  gst-launch path: "
+        AgentLog.info(
+                "gst-launch path: "
                         + config.getGstLaunchPath()
         );
 
-        System.out.println(
-                "  GStreamer HTTP port: "
+        AgentLog.info(
+                "GStreamer HTTP port: "
                         + config.getGstreamerHttpPort()
         );
 
-        System.out.println(
-                "  GStreamer WebRTC port: "
+        AgentLog.info(
+                "GStreamer WebRTC port: "
                         + config.getGstreamerWebrtcPort()
         );
 
-        System.out.println(
-                "  GStreamer resolution: "
+        AgentLog.info(
+                "GStreamer resolution: "
                         + config.getGstreamerWidth()
                         + "x"
                         + config.getGstreamerHeight()
         );
 
-        System.out.println(
-                "  GStreamer FPS: "
+        AgentLog.info(
+                "GStreamer FPS: "
                         + config.getGstreamerFps()
         );
 
-        System.out.println(
-                "  GStreamer run web server: "
+        AgentLog.info(
+                "GStreamer run web server: "
                         + config.isGstreamerRunWebServer()
         );
 
-        System.out.println(
-                "  GStreamer web server port: "
+        AgentLog.info(
+                "GStreamer web server port: "
                         + config.getGstreamerWebServerPort()
         );
     }

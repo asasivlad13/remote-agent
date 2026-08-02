@@ -1,5 +1,6 @@
 package com.agent.app;
 
+import com.agent.logging.AgentLog;
 import com.agent.network.client.AgentWebSocketClient;
 import com.agent.video.VideoStreamService;
 
@@ -9,6 +10,7 @@ public class AgentRuntime {
 
     private final AgentWebSocketClient webSocketClient;
     private final VideoStreamService videoStreamService;
+
     private final AtomicBoolean shutdownStarted =
             new AtomicBoolean(false);
 
@@ -32,10 +34,8 @@ public class AgentRuntime {
 
         webSocketClient.connect();
 
-        System.out.println("✓ Agent started successfully");
-        System.out.println(
-                "========================================="
-        );
+        AgentLog.success("Агент успешно запущен");
+        AgentLog.separator();
     }
 
     public void shutdown() {
@@ -43,21 +43,23 @@ public class AgentRuntime {
             return;
         }
 
-        System.out.println("Завершение работы агента...");
+        AgentLog.info("Завершение работы агента");
 
         closeWebSocket();
         stopVideo();
 
-        System.out.println("✓ Работа агента завершена");
+        AgentLog.success("Работа агента завершена");
     }
 
     private void startVideoIfEnabled() throws Exception {
-        if (videoStreamService == null
-                || videoStreamService.isRunning()) {
+        if (videoStreamService == null) {
+            AgentLog.info("Видеотрансляция отключена конфигурацией");
             return;
         }
 
-        videoStreamService.start();
+        if (!videoStreamService.isRunning()) {
+            videoStreamService.start();
+        }
     }
 
     private void closeWebSocket() {
@@ -70,11 +72,13 @@ public class AgentRuntime {
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            AgentLog.warn("Закрытие WebSocket было прервано");
 
         } catch (Exception e) {
-            System.err.println(
+            AgentLog.error(
                     "Ошибка закрытия WebSocket: "
-                            + e.getMessage()
+                            + safeMessage(e),
+                    e
             );
         }
     }
@@ -87,9 +91,10 @@ public class AgentRuntime {
             }
 
         } catch (Exception e) {
-            System.err.println(
+            AgentLog.error(
                     "Ошибка остановки видеопотока: "
-                            + e.getMessage()
+                            + safeMessage(e),
+                    e
             );
         }
     }
@@ -101,5 +106,13 @@ public class AgentRuntime {
                         "agent-shutdown-hook"
                 )
         );
+    }
+
+    private String safeMessage(Exception exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }
