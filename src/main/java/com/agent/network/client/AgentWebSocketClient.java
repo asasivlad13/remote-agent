@@ -2,6 +2,7 @@ package com.agent.network.client;
 
 import com.agent.app.AgentRuntimeContext;
 import com.agent.app.AgentRuntimeFactory;
+import com.agent.logging.AgentLog;
 import com.agent.video.VideoStreamService;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
@@ -37,23 +38,23 @@ public class AgentWebSocketClient extends WebSocketClient {
 
     @Override
     public void onOpen(ServerHandshake handshake) {
-        System.out.println(
-                "✓ Connected to WebSocket server"
+        AgentLog.success(
+                "Соединение с WebSocket-сервером установлено"
         );
 
         try {
             runtimeContext = runtimeFactory.create(this);
 
-            System.out.println(
-                    "✓ Agent runtime initialized"
+            AgentLog.success(
+                    "Рабочее окружение агента инициализировано"
             );
 
         } catch (Exception e) {
-            System.err.println(
-                    "✗ Failed to initialize agent runtime: "
-                            + e.getMessage()
+            AgentLog.error(
+                    "Не удалось инициализировать рабочее окружение агента: "
+                            + safeMessage(e),
+                    e
             );
-            e.printStackTrace();
 
             close();
         }
@@ -64,8 +65,8 @@ public class AgentWebSocketClient extends WebSocketClient {
         AgentRuntimeContext context = runtimeContext;
 
         if (context == null) {
-            System.err.println(
-                    "✗ Agent runtime is not initialized"
+            AgentLog.error(
+                    "Рабочее окружение агента не инициализировано"
             );
             return;
         }
@@ -79,9 +80,17 @@ public class AgentWebSocketClient extends WebSocketClient {
             String reason,
             boolean remote) {
 
-        System.out.println(
-                "✗ WebSocket connection closed: "
-                        + reason
+        String closeReason = reason == null || reason.isBlank()
+                ? "причина не указана"
+                : reason;
+
+        AgentLog.warn(
+                "WebSocket-соединение закрыто: "
+                        + closeReason
+                        + ", код: "
+                        + code
+                        + ", удалённое закрытие: "
+                        + remote
         );
 
         shutdownRuntime();
@@ -89,12 +98,11 @@ public class AgentWebSocketClient extends WebSocketClient {
 
     @Override
     public void onError(Exception exception) {
-        System.err.println(
-                "✗ WebSocket error: "
-                        + exception.getMessage()
+        AgentLog.error(
+                "Ошибка WebSocket: "
+                        + safeMessage(exception),
+                exception
         );
-
-        exception.printStackTrace();
     }
 
     private void shutdownRuntime() {
@@ -105,5 +113,17 @@ public class AgentWebSocketClient extends WebSocketClient {
         if (context != null) {
             context.shutdown();
         }
+    }
+
+    private String safeMessage(Exception exception) {
+        if (exception == null) {
+            return "неизвестная ошибка";
+        }
+
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }

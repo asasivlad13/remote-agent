@@ -1,62 +1,140 @@
 package com.agent.network.service;
 
+import com.agent.logging.AgentLog;
 import com.agent.video.dto.ScreenInfo;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.java_websocket.client.WebSocketClient;
 
-import java.awt.*;
+import java.awt.Dimension;
+import java.awt.Toolkit;
 import java.util.HashMap;
 import java.util.Map;
 
 public class AgentRegistrationService {
 
     private final WebSocketClient client;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper;
 
     public AgentRegistrationService(WebSocketClient client) {
-        this.client = client;
+        this(
+                client,
+                new ObjectMapper()
+        );
     }
 
-    public void sendRegistration(String pcName,
-                                 String macAddress,
-                                 String token,
-                                 String webrtcUrl,
-                                 String streamName,
-                                 ScreenInfo screenInfo) {
+    public AgentRegistrationService(
+            WebSocketClient client,
+            ObjectMapper mapper) {
+
+        this.client = client;
+        this.mapper = mapper;
+    }
+
+    public void sendRegistration(
+            String pcName,
+            String macAddress,
+            String token,
+            String webrtcUrl,
+            String streamName,
+            ScreenInfo screenInfo) {
+
         try {
-            Map<String, Object> msg = new HashMap<>();
-            msg.put("type", "register");
-            msg.put("pcName", pcName);
-            msg.put("mac", macAddress);
-            msg.put("token", token);
+            Map<String, Object> message = new HashMap<>();
 
-            if (screenInfo != null) {
-                msg.put("screenWidth", screenInfo.getPhysicalWidth());
-                msg.put("screenHeight", screenInfo.getPhysicalHeight());
-                msg.put("scaleX", screenInfo.getScaleX());
-                msg.put("scaleY", screenInfo.getScaleY());
-            } else {
-                Dimension screenSize = Toolkit.getDefaultToolkit().getScreenSize();
-                msg.put("screenWidth", screenSize.width);
-                msg.put("screenHeight", screenSize.height);
-                msg.put("scaleX", 1.0);
-                msg.put("scaleY", 1.0);
-            }
+            message.put("type", "register");
+            message.put("pcName", pcName);
+            message.put("mac", macAddress);
+            message.put("token", token);
 
-            msg.put("webrtcUrl", webrtcUrl);
-            msg.put("streamName", streamName);
+            addScreenInfo(
+                    message,
+                    screenInfo
+            );
 
-            String json = mapper.writeValueAsString(msg);
+            message.put("webrtcUrl", webrtcUrl);
+            message.put("streamName", streamName);
+
+            String json =
+                    mapper.writeValueAsString(message);
+
             client.send(json);
 
-            System.out.println("✓ Registration sent: " + pcName + " (" + macAddress + ")");
-            System.out.println("  Physical screen: " + msg.get("screenWidth") + "x" + msg.get("screenHeight"));
-            System.out.println("  WebRTC URL: " + webrtcUrl);
-            System.out.println("  Stream name: " + streamName);
+            AgentLog.success(
+                    "Регистрация агента отправлена: "
+                            + pcName
+                            + " ("
+                            + macAddress
+                            + ")"
+            );
+
+            AgentLog.info(
+                    "Физическое разрешение экрана: "
+                            + message.get("screenWidth")
+                            + "x"
+                            + message.get("screenHeight")
+            );
+
+            AgentLog.info(
+                    "WebRTC URL: " + webrtcUrl
+            );
+
+            AgentLog.info(
+                    "Имя видеопотока: " + streamName
+            );
 
         } catch (Exception e) {
-            System.err.println("✗ Error sending registration: " + e.getMessage());
-            e.printStackTrace();
+            AgentLog.error(
+                    "Ошибка отправки регистрации агента: "
+                            + safeMessage(e),
+                    e
+            );
         }
+    }
+
+    private void addScreenInfo(
+            Map<String, Object> message,
+            ScreenInfo screenInfo) {
+
+        if (screenInfo != null) {
+            message.put(
+                    "screenWidth",
+                    screenInfo.getPhysicalWidth()
+            );
+            message.put(
+                    "screenHeight",
+                    screenInfo.getPhysicalHeight()
+            );
+            message.put(
+                    "scaleX",
+                    screenInfo.getScaleX()
+            );
+            message.put(
+                    "scaleY",
+                    screenInfo.getScaleY()
+            );
+            return;
+        }
+
+        Dimension screenSize =
+                Toolkit.getDefaultToolkit().getScreenSize();
+
+        message.put(
+                "screenWidth",
+                screenSize.width
+        );
+        message.put(
+                "screenHeight",
+                screenSize.height
+        );
+        message.put("scaleX", 1.0);
+        message.put("scaleY", 1.0);
+    }
+
+    private String safeMessage(Exception exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }
