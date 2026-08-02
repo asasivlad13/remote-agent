@@ -11,6 +11,7 @@ import com.agent.file.service.FileProgressService;
 import com.agent.file.service.FileTransferManager;
 import com.agent.file.service.RemoteFileBrowserService;
 import com.agent.gamepad.service.VirtualGamepadService;
+import com.agent.logging.AgentLog;
 import com.agent.network.service.AgentRegistrationService;
 import com.agent.network.service.HeartbeatService;
 import com.agent.ui.service.NotificationService;
@@ -46,16 +47,29 @@ public class AgentRuntimeFactory {
         this.videoStreamService = videoStreamService;
     }
 
-    public AgentRuntimeContext create(WebSocketClient client) throws Exception {
+    public AgentRuntimeContext create(
+            WebSocketClient client) throws Exception {
+
+        AgentLog.info(
+                "Начата инициализация рабочего окружения агента"
+        );
 
         Robot robot = new Robot();
         ScreenInfo screenInfo = ScreenInfo.detect();
 
-        System.out.println("✓ Robot initialized");
-        System.out.println("✓ Screen info detected: " + screenInfo);
+        AgentLog.success(
+                "Сервис управления вводом инициализирован"
+        );
+
+        AgentLog.info(
+                "Параметры экрана определены: " + screenInfo
+        );
 
         MouseControlService mouseControlService =
-                new MouseControlService(robot, screenInfo);
+                new MouseControlService(
+                        robot,
+                        screenInfo
+                );
 
         KeyboardControlService keyboardControlService =
                 new KeyboardControlService(robot);
@@ -73,7 +87,9 @@ public class AgentRuntimeFactory {
                 new FileProgressService(client);
 
         FileProgressSender progressSender =
-                createFileProgressSender(fileProgressService);
+                createFileProgressSender(
+                        fileProgressService
+                );
 
         FileCommandService fileCommandService =
                 new FileCommandService(
@@ -123,6 +139,10 @@ public class AgentRuntimeFactory {
                 new HeartbeatService(client);
 
         heartbeatService.start();
+
+        AgentLog.success(
+                "Рабочее окружение агента собрано"
+        );
 
         return new AgentRuntimeContext(
                 screenInfo,

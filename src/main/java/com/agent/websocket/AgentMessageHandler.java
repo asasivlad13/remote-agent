@@ -2,6 +2,7 @@ package com.agent.websocket;
 
 import com.agent.control.service.CommandDispatcher;
 import com.agent.file.service.RemoteFileBrowserService;
+import com.agent.logging.AgentLog;
 import com.agent.ui.service.NotificationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -13,9 +14,11 @@ public class AgentMessageHandler {
     private final RemoteFileBrowserService remoteFileBrowserService;
     private final NotificationService notificationService;
 
-    public AgentMessageHandler(CommandDispatcher commandDispatcher,
-                               RemoteFileBrowserService remoteFileBrowserService,
-                               NotificationService notificationService) {
+    public AgentMessageHandler(
+            CommandDispatcher commandDispatcher,
+            RemoteFileBrowserService remoteFileBrowserService,
+            NotificationService notificationService) {
+
         this(
                 new ObjectMapper(),
                 commandDispatcher,
@@ -24,18 +27,22 @@ public class AgentMessageHandler {
         );
     }
 
-    public AgentMessageHandler(ObjectMapper mapper,
-                               CommandDispatcher commandDispatcher,
-                               RemoteFileBrowserService remoteFileBrowserService,
-                               NotificationService notificationService) {
+    public AgentMessageHandler(
+            ObjectMapper mapper,
+            CommandDispatcher commandDispatcher,
+            RemoteFileBrowserService remoteFileBrowserService,
+            NotificationService notificationService) {
+
         this.mapper = mapper;
         this.commandDispatcher = commandDispatcher;
-        this.remoteFileBrowserService = remoteFileBrowserService;
-        this.notificationService = notificationService;
+        this.remoteFileBrowserService =
+                remoteFileBrowserService;
+        this.notificationService =
+                notificationService;
     }
 
     public void handle(String message) {
-        System.out.println("← Received: " + message);
+        AgentLog.received(message);
 
         try {
             JsonNode json = mapper.readTree(message);
@@ -44,22 +51,27 @@ public class AgentMessageHandler {
                 return;
             }
 
-            if (!json.has("type")) {
-                System.out.println(
-                        "  → Message has no type field, skipping"
+            if (!json.has("type")
+                    || json.get("type").isNull()) {
+
+                AgentLog.warn(
+                        "Входящее сообщение не содержит поле type"
                 );
                 return;
             }
 
-            String type = json.get("type").asText();
+            String type =
+                    json.get("type").asText();
 
             switch (type) {
                 case "REMOTE_FILE_LIST":
-                    remoteFileBrowserService.handleRemoteFileList(json);
+                    remoteFileBrowserService
+                            .handleRemoteFileList(json);
                     break;
 
                 case "REMOTE_FILE_DOWNLOAD":
-                    remoteFileBrowserService.handleRemoteFileDownload(json);
+                    remoteFileBrowserService
+                            .handleRemoteFileDownload(json);
                     break;
 
                 case "command":
@@ -71,34 +83,38 @@ public class AgentMessageHandler {
                     break;
 
                 case "notification":
-                    notificationService.handleNotification(json);
+                    notificationService
+                            .handleNotification(json);
                     break;
 
                 default:
-                    System.out.println(
-                            "  → Unknown message type: " + type
+                    AgentLog.warn(
+                            "Неизвестный тип WebSocket-сообщения: "
+                                    + type
                     );
                     break;
             }
 
         } catch (Exception e) {
-            System.err.println(
-                    "✗ Error processing message: "
-                            + e.getMessage()
+            AgentLog.error(
+                    "Ошибка обработки входящего сообщения: "
+                            + safeMessage(e),
+                    e
             );
-            e.printStackTrace();
         }
     }
 
     private boolean handleStatus(JsonNode json) {
-        if (!json.has("status")) {
+        if (!json.has("status")
+                || json.get("status").isNull()) {
             return false;
         }
 
-        String status = json.get("status").asText();
+        String status =
+                json.get("status").asText();
 
-        System.out.println(
-                "✓ Server status: " + status
+        AgentLog.success(
+                "Статус сервера: " + status
         );
 
         return true;
@@ -106,14 +122,22 @@ public class AgentMessageHandler {
 
     private void handleCommand(JsonNode json)
             throws Exception {
-        if (!json.has("action")) {
-            System.out.println(
-                    "  → Command has no action field"
+
+        if (!json.has("action")
+                || json.get("action").isNull()) {
+
+            AgentLog.warn(
+                    "Команда не содержит поле action"
             );
             return;
         }
 
-        String action = json.get("action").asText();
+        String action =
+                json.get("action").asText();
+
+        AgentLog.info(
+                "Получена команда: " + action
+        );
 
         commandDispatcher.dispatch(
                 action,
@@ -122,13 +146,23 @@ public class AgentMessageHandler {
     }
 
     private void handleSettings(JsonNode json) {
-        String resolution = json.has("resolution")
-                ? json.get("resolution").asText()
-                : "unknown";
+        String resolution =
+                json.has("resolution")
+                        && !json.get("resolution").isNull()
+                        ? json.get("resolution").asText()
+                        : "не указано";
 
-        System.out.println(
-                "Settings requested by client: "
+        AgentLog.info(
+                "Запрошены настройки разрешения: "
                         + resolution
         );
+    }
+
+    private String safeMessage(Exception exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }

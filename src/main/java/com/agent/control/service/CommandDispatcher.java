@@ -8,6 +8,7 @@ import com.agent.command.handler.MouseClickHandler;
 import com.agent.command.handler.MouseMoveHandler;
 import com.agent.command.handler.MouseWheelHandler;
 import com.agent.gamepad.service.VirtualGamepadService;
+import com.agent.logging.AgentLog;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.util.HashMap;
@@ -30,39 +31,82 @@ public class CommandDispatcher {
             FileCommandService fileCommandService,
             VirtualGamepadService virtualGamepadService) {
 
-        this.powerControlService = powerControlService;
-        this.fileCommandService = fileCommandService;
-        this.virtualGamepadService = virtualGamepadService;
+        this.powerControlService =
+                powerControlService;
+        this.fileCommandService =
+                fileCommandService;
+        this.virtualGamepadService =
+                virtualGamepadService;
 
-        registerHandlers(List.of(
-                new MouseMoveHandler(mouseControlService),
-                new MouseClickHandler(mouseControlService),
-                new MouseWheelHandler(mouseControlService),
-                new KeyPressHandler(keyboardControlService),
-                new KeyReleaseHandler(keyboardControlService),
-                new KeyComboHandler(keyboardControlService)
-        ));
+        registerHandlers(
+                List.of(
+                        new MouseMoveHandler(
+                                mouseControlService
+                        ),
+                        new MouseClickHandler(
+                                mouseControlService
+                        ),
+                        new MouseWheelHandler(
+                                mouseControlService
+                        ),
+                        new KeyPressHandler(
+                                keyboardControlService
+                        ),
+                        new KeyReleaseHandler(
+                                keyboardControlService
+                        ),
+                        new KeyComboHandler(
+                                keyboardControlService
+                        )
+                )
+        );
+
+        AgentLog.info(
+                "Зарегистрировано обработчиков команд: "
+                        + handlers.size()
+        );
     }
 
-    public void dispatch(String action, JsonNode json)
-            throws Exception {
+    public void dispatch(
+            String action,
+            JsonNode json) throws Exception {
 
-        CommandHandler handler = handlers.get(action);
+        if (action == null || action.isBlank()) {
+            AgentLog.warn(
+                    "Получена команда без названия действия"
+            );
+            return;
+        }
+
+        CommandHandler handler =
+                handlers.get(action);
 
         if (handler != null) {
             handler.handle(json);
             return;
         }
 
-        dispatchLegacyCommand(action, json);
+        dispatchLegacyCommand(
+                action,
+                json
+        );
     }
 
     private void registerHandlers(
             List<CommandHandler> commandHandlers) {
 
         for (CommandHandler handler : commandHandlers) {
+            String action = handler.getAction();
+
+            if (handlers.containsKey(action)) {
+                AgentLog.warn(
+                        "Обработчик команды уже зарегистрирован: "
+                                + action
+                );
+            }
+
             handlers.put(
-                    handler.getAction(),
+                    action,
                     handler
             );
         }
@@ -122,9 +166,11 @@ public class CommandDispatcher {
                 break;
 
             default:
-                System.out.println(
-                        "  → Unknown action: " + action
+                AgentLog.warn(
+                        "Неизвестная команда агента: "
+                                + action
                 );
+                break;
         }
     }
 }
