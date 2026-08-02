@@ -1,0 +1,174 @@
+package com.agent.app;
+
+import com.agent.control.service.CommandDispatcher;
+import com.agent.control.service.FileCommandService;
+import com.agent.control.service.FileProgressSender;
+import com.agent.control.service.KeyboardControlService;
+import com.agent.control.service.MouseControlService;
+import com.agent.control.service.PowerControlService;
+import com.agent.file.service.FileDownloadManager;
+import com.agent.file.service.FileProgressService;
+import com.agent.file.service.FileTransferManager;
+import com.agent.file.service.RemoteFileBrowserService;
+import com.agent.gamepad.service.VirtualGamepadService;
+import com.agent.network.service.AgentRegistrationService;
+import com.agent.network.service.HeartbeatService;
+import com.agent.ui.service.NotificationService;
+import com.agent.video.VideoStreamService;
+import com.agent.video.dto.ScreenInfo;
+import com.agent.websocket.AgentMessageHandler;
+import org.java_websocket.client.WebSocketClient;
+
+import java.awt.Robot;
+
+public class AgentRuntimeFactory {
+
+    private final String pcName;
+    private final String macAddress;
+    private final String token;
+    private final String webrtcUrl;
+    private final String streamName;
+    private final VideoStreamService videoStreamService;
+
+    public AgentRuntimeFactory(
+            String pcName,
+            String macAddress,
+            String token,
+            String webrtcUrl,
+            String streamName,
+            VideoStreamService videoStreamService) {
+
+        this.pcName = pcName;
+        this.macAddress = macAddress;
+        this.token = token;
+        this.webrtcUrl = webrtcUrl;
+        this.streamName = streamName;
+        this.videoStreamService = videoStreamService;
+    }
+
+    public AgentRuntimeContext create(WebSocketClient client) throws Exception {
+
+        Robot robot = new Robot();
+        ScreenInfo screenInfo = ScreenInfo.detect();
+
+        System.out.println("✓ Robot initialized");
+        System.out.println("✓ Screen info detected: " + screenInfo);
+
+        MouseControlService mouseControlService =
+                new MouseControlService(robot, screenInfo);
+
+        KeyboardControlService keyboardControlService =
+                new KeyboardControlService(robot);
+
+        PowerControlService powerControlService =
+                new PowerControlService(videoStreamService);
+
+        FileDownloadManager fileDownloadManager =
+                new FileDownloadManager(0);
+
+        FileTransferManager fileTransferManager =
+                new FileTransferManager();
+
+        FileProgressService fileProgressService =
+                new FileProgressService(client);
+
+        FileProgressSender progressSender =
+                createFileProgressSender(fileProgressService);
+
+        FileCommandService fileCommandService =
+                new FileCommandService(
+                        fileTransferManager,
+                        fileDownloadManager,
+                        progressSender
+                );
+
+        RemoteFileBrowserService remoteFileBrowserService =
+                new RemoteFileBrowserService(client);
+
+        VirtualGamepadService virtualGamepadService =
+                new VirtualGamepadService();
+
+        CommandDispatcher commandDispatcher =
+                new CommandDispatcher(
+                        mouseControlService,
+                        keyboardControlService,
+                        powerControlService,
+                        fileCommandService,
+                        virtualGamepadService
+                );
+
+        NotificationService notificationService =
+                new NotificationService();
+
+        AgentMessageHandler messageHandler =
+                new AgentMessageHandler(
+                        commandDispatcher,
+                        remoteFileBrowserService,
+                        notificationService
+                );
+
+        AgentRegistrationService registrationService =
+                new AgentRegistrationService(client);
+
+        registrationService.sendRegistration(
+                pcName,
+                macAddress,
+                token,
+                webrtcUrl,
+                streamName,
+                screenInfo
+        );
+
+        HeartbeatService heartbeatService =
+                new HeartbeatService(client);
+
+        heartbeatService.start();
+
+        return new AgentRuntimeContext(
+                screenInfo,
+                messageHandler,
+                heartbeatService,
+                virtualGamepadService,
+                videoStreamService
+        );
+    }
+
+    private FileProgressSender createFileProgressSender(
+            FileProgressService fileProgressService) {
+
+        return new FileProgressSender() {
+
+            @Override
+            public void sendFileProgress(
+                    String fileId,
+                    String fileName,
+                    long downloadedBytes,
+                    long totalBytes,
+                    int percent) {
+
+                fileProgressService.sendFileProgress(
+                        pcName,
+                        macAddress,
+                        fileId,
+                        fileName,
+                        downloadedBytes,
+                        totalBytes,
+                        percent
+                );
+            }
+
+            @Override
+            public void sendFileDownloadComplete(
+                    String fileId,
+                    String fileName) {
+
+                fileProgressService.sendFileDownloadComplete(
+                        pcName,
+                        macAddress,
+                        fileId,
+                        fileName
+                );
+            }
+        };
+    }
+}
