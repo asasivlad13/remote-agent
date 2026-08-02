@@ -1,12 +1,17 @@
 package com.agent.control.service;
 
 import com.agent.command.CommandHandler;
+import com.agent.command.handler.GamepadConnectHandler;
+import com.agent.command.handler.GamepadDisconnectHandler;
+import com.agent.command.handler.GamepadStateHandler;
 import com.agent.command.handler.KeyComboHandler;
 import com.agent.command.handler.KeyPressHandler;
 import com.agent.command.handler.KeyReleaseHandler;
 import com.agent.command.handler.MouseClickHandler;
 import com.agent.command.handler.MouseMoveHandler;
 import com.agent.command.handler.MouseWheelHandler;
+import com.agent.command.handler.SoftSleepHandler;
+import com.agent.command.handler.SoftWakeHandler;
 import com.agent.gamepad.service.VirtualGamepadService;
 import com.agent.logging.AgentLog;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -20,9 +25,7 @@ public class CommandDispatcher {
     private final Map<String, CommandHandler> handlers =
             new HashMap<>();
 
-    private final PowerControlService powerControlService;
     private final FileCommandService fileCommandService;
-    private final VirtualGamepadService virtualGamepadService;
 
     public CommandDispatcher(
             MouseControlService mouseControlService,
@@ -31,12 +34,7 @@ public class CommandDispatcher {
             FileCommandService fileCommandService,
             VirtualGamepadService virtualGamepadService) {
 
-        this.powerControlService =
-                powerControlService;
-        this.fileCommandService =
-                fileCommandService;
-        this.virtualGamepadService =
-                virtualGamepadService;
+        this.fileCommandService = fileCommandService;
 
         registerHandlers(
                 List.of(
@@ -57,6 +55,21 @@ public class CommandDispatcher {
                         ),
                         new KeyComboHandler(
                                 keyboardControlService
+                        ),
+                        new GamepadConnectHandler(
+                                virtualGamepadService
+                        ),
+                        new GamepadStateHandler(
+                                virtualGamepadService
+                        ),
+                        new GamepadDisconnectHandler(
+                                virtualGamepadService
+                        ),
+                        new SoftSleepHandler(
+                                powerControlService
+                        ),
+                        new SoftWakeHandler(
+                                powerControlService
                         )
                 )
         );
@@ -78,15 +91,14 @@ public class CommandDispatcher {
             return;
         }
 
-        CommandHandler handler =
-                handlers.get(action);
+        CommandHandler handler = handlers.get(action);
 
         if (handler != null) {
             handler.handle(json);
             return;
         }
 
-        dispatchLegacyCommand(
+        dispatchFileCommand(
                 action,
                 json
         );
@@ -112,31 +124,11 @@ public class CommandDispatcher {
         }
     }
 
-    private void dispatchLegacyCommand(
+    private void dispatchFileCommand(
             String action,
             JsonNode json) throws Exception {
 
         switch (action) {
-            case "GAMEPAD_CONNECT":
-                virtualGamepadService.connect();
-                break;
-
-            case "GAMEPAD_STATE":
-                virtualGamepadService.applyState(json);
-                break;
-
-            case "GAMEPAD_DISCONNECT":
-                virtualGamepadService.disconnect();
-                break;
-
-            case "SOFT_SLEEP":
-                powerControlService.activateSoftSleep();
-                break;
-
-            case "SOFT_WAKE":
-                powerControlService.deactivateSoftSleep();
-                break;
-
             case "FILE_START":
                 fileCommandService.handleFileStart(json);
                 break;
