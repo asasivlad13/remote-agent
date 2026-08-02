@@ -21,9 +21,7 @@ public class AgentBootstrap {
         VideoStreamService videoStreamService =
                 createVideoStreamService(config);
 
-        startVideoIfEnabled(videoStreamService);
-
-        AgentWebSocketClient client =
+        AgentWebSocketClient webSocketClient =
                 createWebSocketClient(
                         config,
                         macAddress,
@@ -31,15 +29,12 @@ public class AgentBootstrap {
                         videoStreamService
                 );
 
-        registerShutdownHook(
-                client,
+        AgentRuntime runtime = new AgentRuntime(
+                webSocketClient,
                 videoStreamService
         );
 
-        client.connect();
-
-        System.out.println("✓ Agent started successfully");
-        System.out.println("=========================================");
+        runtime.start();
     }
 
     private String resolveMacAddress() {
@@ -87,15 +82,6 @@ public class AgentBootstrap {
         return new VideoStreamService(gstreamerManager);
     }
 
-    private void startVideoIfEnabled(
-            VideoStreamService videoStreamService)
-            throws Exception {
-
-        if (videoStreamService != null) {
-            videoStreamService.start();
-        }
-    }
-
     private AgentWebSocketClient createWebSocketClient(
             AgentConfig config,
             String macAddress,
@@ -110,51 +96,6 @@ public class AgentBootstrap {
                 config.getVideoPublicUrl(),
                 config.getVideoStreamName(),
                 videoStreamService
-        );
-    }
-
-    private void registerShutdownHook(
-            AgentWebSocketClient client,
-            VideoStreamService videoStreamService) {
-
-        Runtime.getRuntime().addShutdownHook(
-                new Thread(() -> {
-                    System.out.println(
-                            "Завершение работы агента..."
-                    );
-
-                    try {
-                        if (client.isOpen()) {
-                            client.closeBlocking();
-                        } else {
-                            client.close();
-                        }
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-
-                    } catch (Exception e) {
-                        System.err.println(
-                                "Ошибка закрытия WebSocket: "
-                                        + e.getMessage()
-                        );
-                    }
-
-                    try {
-                        if (videoStreamService != null
-                                && videoStreamService.isRunning()) {
-                            videoStreamService.stop();
-                        }
-                    } catch (Exception e) {
-                        System.err.println(
-                                "Ошибка остановки видеопотока: "
-                                        + e.getMessage()
-                        );
-                    }
-
-                    System.out.println(
-                            "✓ Работа агента завершена"
-                    );
-                }, "agent-shutdown-hook")
         );
     }
 
