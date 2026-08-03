@@ -1,6 +1,7 @@
 package com.agent.network.service;
 
 import com.agent.logging.AgentLog;
+import com.agent.websocket.AgentMessageTypes;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.java_websocket.client.WebSocketClient;
 
@@ -86,7 +87,7 @@ public class HeartbeatService {
 
             message.put(
                     "type",
-                    "heartbeat"
+                    AgentMessageTypes.HEARTBEAT
             );
 
             client.send(

@@ -2,6 +2,7 @@ package com.agent.network.service;
 
 import com.agent.logging.AgentLog;
 import com.agent.video.dto.ScreenInfo;
+import com.agent.websocket.AgentMessageTypes;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.java_websocket.client.WebSocketClient;
 
@@ -41,7 +42,10 @@ public class AgentRegistrationService {
         try {
             Map<String, Object> message = new HashMap<>();
 
-            message.put("type", "register");
+            message.put(
+                    "type",
+                    AgentMessageTypes.REGISTER
+            );
             message.put("pcName", pcName);
             message.put("mac", macAddress);
             message.put("token", token);

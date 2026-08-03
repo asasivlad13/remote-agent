@@ -60,29 +60,28 @@ public class AgentMessageHandler {
                 return;
             }
 
-            String type =
-                    json.get("type").asText();
+            String type = json.get("type").asText();
 
             switch (type) {
-                case "REMOTE_FILE_LIST":
+                case AgentMessageTypes.REMOTE_FILE_LIST:
                     remoteFileBrowserService
                             .handleRemoteFileList(json);
                     break;
 
-                case "REMOTE_FILE_DOWNLOAD":
+                case AgentMessageTypes.REMOTE_FILE_DOWNLOAD:
                     remoteFileBrowserService
                             .handleRemoteFileDownload(json);
                     break;
 
-                case "command":
+                case AgentMessageTypes.COMMAND:
                     handleCommand(json);
                     break;
 
-                case "settings":
+                case AgentMessageTypes.SETTINGS:
                     handleSettings(json);
                     break;
 
-                case "notification":
+                case AgentMessageTypes.NOTIFICATION:
                     notificationService
                             .handleNotification(json);
                     break;
@@ -110,8 +109,7 @@ public class AgentMessageHandler {
             return false;
         }
 
-        String status =
-                json.get("status").asText();
+        String status = json.get("status").asText();
 
         AgentLog.success(
                 "Статус сервера: " + status
@@ -132,8 +130,7 @@ public class AgentMessageHandler {
             return;
         }
 
-        String action =
-                json.get("action").asText();
+        String action = json.get("action").asText();
 
         AgentLog.info(
                 "Получена команда: " + action
