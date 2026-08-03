@@ -75,14 +75,11 @@ public class AgentBootstrap {
         GStreamerManager gstreamerManager =
                 new GStreamerManager(
                         config.getGstLaunchPath(),
-                        config.getGstreamerHttpPort(),
                         config.getGstreamerWebrtcPort(),
                         config.getVideoStreamName(),
                         config.getGstreamerWidth(),
                         config.getGstreamerHeight(),
-                        config.getGstreamerFps(),
-                        config.isGstreamerRunWebServer(),
-                        config.getGstreamerWebServerPort()
+                        config.getGstreamerFps()
                 );
 
         AgentLog.info(
@@ -159,11 +156,6 @@ public class AgentBootstrap {
         );
 
         AgentLog.info(
-                "GStreamer HTTP port: "
-                        + config.getGstreamerHttpPort()
-        );
-
-        AgentLog.info(
                 "GStreamer WebRTC port: "
                         + config.getGstreamerWebrtcPort()
         );
@@ -178,16 +170,6 @@ public class AgentBootstrap {
         AgentLog.info(
                 "GStreamer FPS: "
                         + config.getGstreamerFps()
-        );
-
-        AgentLog.info(
-                "GStreamer run web server: "
-                        + config.isGstreamerRunWebServer()
-        );
-
-        AgentLog.info(
-                "GStreamer web server port: "
-                        + config.getGstreamerWebServerPort()
         );
     }
 }

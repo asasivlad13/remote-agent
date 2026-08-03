@@ -20,13 +20,10 @@ public class AgentConfig {
     private final String videoStreamName;
 
     private final String gstLaunchPath;
-    private final int gstreamerHttpPort;
     private final int gstreamerWebrtcPort;
     private final int gstreamerWidth;
     private final int gstreamerHeight;
     private final int gstreamerFps;
-    private final boolean gstreamerRunWebServer;
-    private final int gstreamerWebServerPort;
 
     private AgentConfig(Properties props) {
         this.wsUrl = props.getProperty("server.ws.url");
@@ -35,41 +32,85 @@ public class AgentConfig {
         this.username = props.getProperty("auth.username");
         this.password = props.getProperty("auth.password");
 
-        this.videoEnabled = Boolean.parseBoolean(props.getProperty("video.enabled", "true"));
-        this.videoPublicUrl = props.getProperty("video.public.url", "http://127.0.0.1:8000");
+        this.videoEnabled = Boolean.parseBoolean(
+                props.getProperty("video.enabled", "true")
+        );
 
-        String baseStreamName = props.getProperty("video.stream.name", "desktop");
-        String macSafe = MacAddressProvider.getMacAddress().replace(":", "").toLowerCase();
-        this.videoStreamName = baseStreamName + "_" + macSafe;
+        this.videoPublicUrl = props.getProperty(
+                "video.public.url",
+                "http://127.0.0.1:8443"
+        );
+
+        String baseStreamName =
+                props.getProperty(
+                        "video.stream.name",
+                        "desktop"
+                );
+
+        String macSafe =
+                MacAddressProvider.getMacAddress()
+                        .replace(":", "")
+                        .toLowerCase();
+
+        this.videoStreamName =
+                baseStreamName + "_" + macSafe;
 
         this.gstLaunchPath = props.getProperty(
                 "gst.launch.path",
                 "C:/gstreamer/1.0/msvc_x86_64/bin/gst-launch-1.0.exe"
         );
 
-        this.gstreamerHttpPort = Integer.parseInt(props.getProperty("gstreamer.http.port", "8000"));
-        this.gstreamerWebrtcPort = Integer.parseInt(props.getProperty("gstreamer.webrtc.port", "8443"));
-        this.gstreamerWidth = Integer.parseInt(props.getProperty("gstreamer.width", "1280"));
-        this.gstreamerHeight = Integer.parseInt(props.getProperty("gstreamer.height", "720"));
-        this.gstreamerFps = Integer.parseInt(props.getProperty("gstreamer.fps", "30"));
-
-        this.gstreamerRunWebServer = Boolean.parseBoolean(
-                props.getProperty("gstreamer.run.web.server", "false")
+        this.gstreamerWebrtcPort = Integer.parseInt(
+                props.getProperty(
+                        "gstreamer.webrtc.port",
+                        "8443"
+                )
         );
-        this.gstreamerWebServerPort = Integer.parseInt(
-                props.getProperty("gstreamer.web.server.port", "8000")
+
+        this.gstreamerWidth = Integer.parseInt(
+                props.getProperty(
+                        "gstreamer.width",
+                        "1280"
+                )
+        );
+
+        this.gstreamerHeight = Integer.parseInt(
+                props.getProperty(
+                        "gstreamer.height",
+                        "720"
+                )
+        );
+
+        this.gstreamerFps = Integer.parseInt(
+                props.getProperty(
+                        "gstreamer.fps",
+                        "30"
+                )
         );
     }
 
     public static AgentConfig load() throws Exception {
         Properties props = new Properties();
 
-        try (InputStream input = AgentConfig.class.getClassLoader().getResourceAsStream("config.properties")) {
+        try (InputStream input =
+                     AgentConfig.class
+                             .getClassLoader()
+                             .getResourceAsStream(
+                                     "config.properties"
+                             )) {
+
             if (input == null) {
-                throw new RuntimeException("config.properties not found");
+                throw new RuntimeException(
+                        "config.properties not found"
+                );
             }
 
-            props.load(new InputStreamReader(input, StandardCharsets.UTF_8));
+            props.load(
+                    new InputStreamReader(
+                            input,
+                            StandardCharsets.UTF_8
+                    )
+            );
         }
 
         return new AgentConfig(props);
@@ -111,10 +152,6 @@ public class AgentConfig {
         return gstLaunchPath;
     }
 
-    public int getGstreamerHttpPort() {
-        return gstreamerHttpPort;
-    }
-
     public int getGstreamerWebrtcPort() {
         return gstreamerWebrtcPort;
     }
@@ -129,13 +166,5 @@ public class AgentConfig {
 
     public int getGstreamerFps() {
         return gstreamerFps;
-    }
-
-    public boolean isGstreamerRunWebServer() {
-        return gstreamerRunWebServer;
-    }
-
-    public int getGstreamerWebServerPort() {
-        return gstreamerWebServerPort;
     }
 }
