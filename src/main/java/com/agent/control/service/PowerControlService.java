@@ -54,7 +54,6 @@ public class PowerControlService {
 
             limitCpuForSleep();
             enableUsbSelectiveSuspend();
-            muteSound();
             setBrightness(SLEEP_BRIGHTNESS);
 
             Thread.sleep(500);
@@ -64,7 +63,7 @@ public class PowerControlService {
             AgentLog.success(
                     "Умный сон активирован: экран затемнён, "
                             + "яркость снижена, видеопоток остановлен, "
-                            + "звук отключён, процессор ограничен"
+                            + "процессор ограничен"
             );
 
         } catch (InterruptedException e) {
@@ -101,7 +100,6 @@ public class PowerControlService {
 
             restoreCpuAfterWake();
             disableUsbSelectiveSuspend();
-            unmuteSound();
 
             Thread.sleep(500);
 
@@ -110,7 +108,7 @@ public class PowerControlService {
             AgentLog.success(
                     "Умное пробуждение выполнено: затемнение отключено, "
                             + "яркость и производительность восстановлены, "
-                            + "звук и видеопоток включены"
+                            + "видеопоток включён"
             );
 
         } catch (InterruptedException e) {
@@ -262,42 +260,6 @@ public class PowerControlService {
         shellCommandService.run(
                 "powercfg /SETACTIVE SCHEME_CURRENT"
         );
-    }
-
-    private void muteSound() {
-        try {
-            shellCommandService.run(
-                    "C:\\Windows\\nircmd.exe mutesysvolume 1"
-            );
-
-            AgentLog.success(
-                    "Звук отключён"
-            );
-
-        } catch (Exception e) {
-            AgentLog.error(
-                    "Ошибка отключения звука: "
-                            + safeMessage(e)
-            );
-        }
-    }
-
-    private void unmuteSound() {
-        try {
-            shellCommandService.run(
-                    "C:\\Windows\\nircmd.exe mutesysvolume 0"
-            );
-
-            AgentLog.success(
-                    "Звук включён"
-            );
-
-        } catch (Exception e) {
-            AgentLog.error(
-                    "Ошибка включения звука: "
-                            + safeMessage(e)
-            );
-        }
     }
 
     private void stopVideoStream() {
