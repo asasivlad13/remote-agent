@@ -49,9 +49,9 @@ public class GStreamerProcessManager {
         File executableFile =
                 new File(gstLaunchPath);
 
-        if (!executableFile.exists()) {
+        if (!executableFile.isFile()) {
             throw new IOException(
-                    "gst-launch-1.0.exe не найден: "
+                    "Исполняемый файл GStreamer не найден: "
                             + gstLaunchPath
             );
         }
@@ -102,31 +102,34 @@ public class GStreamerProcessManager {
                 processRegistry.get(GST_PROCESS_ID);
 
         try {
-            if (process != null && process.isAlive()) {
-                process.destroy();
+            if (process == null || !process.isAlive()) {
+                return;
+            }
 
-                boolean stopped = process.waitFor(
+            process.destroy();
+
+            boolean stopped = process.waitFor(
+                    STOP_TIMEOUT_MS,
+                    TimeUnit.MILLISECONDS
+            );
+
+            if (!stopped && process.isAlive()) {
+                AgentLog.warn(
+                        "GStreamer не завершился вовремя, "
+                                + "выполняется принудительная остановка"
+                );
+
+                process.destroyForcibly();
+
+                process.waitFor(
                         STOP_TIMEOUT_MS,
                         TimeUnit.MILLISECONDS
                 );
-
-                if (!stopped && process.isAlive()) {
-                    AgentLog.warn(
-                            "GStreamer не завершился вовремя, выполняется принудительная остановка"
-                    );
-
-                    process.destroyForcibly();
-
-                    process.waitFor(
-                            STOP_TIMEOUT_MS,
-                            TimeUnit.MILLISECONDS
-                    );
-                }
-
-                AgentLog.success(
-                        "Процесс GStreamer остановлен"
-                );
             }
+
+            AgentLog.success(
+                    "Процесс GStreamer остановлен"
+            );
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -176,7 +179,9 @@ public class GStreamerProcessManager {
                             "[GStreamer] " + line
                     );
 
-                    if (line.contains("erroneous pipeline")) {
+                    if (line.contains(
+                            "erroneous pipeline"
+                    )) {
                         AgentLog.error(
                                 "Обнаружена ошибка GStreamer pipeline"
                         );

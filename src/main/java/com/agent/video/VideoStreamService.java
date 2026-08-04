@@ -1,5 +1,6 @@
 package com.agent.video;
 
+import com.agent.exception.VideoStreamException;
 import com.agent.logging.AgentLog;
 import com.agent.video.service.GStreamerManager;
 
@@ -19,19 +20,30 @@ public class VideoStreamService {
         this.gstreamerManager = gstreamerManager;
     }
 
-    public synchronized void start() throws Exception {
-        if (gstreamerManager.isRunning()) {
-            AgentLog.info(
-                    "Видеопоток уже запущен"
+    public synchronized void start() {
+        try {
+            if (gstreamerManager.isRunning()) {
+                AgentLog.info(
+                        "Видеопоток уже запущен"
+                );
+                return;
+            }
+
+            gstreamerManager.start();
+
+            AgentLog.success(
+                    "Видеопоток запущен"
             );
-            return;
+
+        } catch (VideoStreamException e) {
+            throw e;
+
+        } catch (Exception e) {
+            throw new VideoStreamException(
+                    "Не удалось запустить видеопоток",
+                    e
+            );
         }
-
-        gstreamerManager.start();
-
-        AgentLog.success(
-                "Видеопоток запущен"
-        );
     }
 
     public synchronized void stop() {
@@ -49,24 +61,29 @@ public class VideoStreamService {
                     "Видеопоток остановлен"
             );
 
+        } catch (VideoStreamException e) {
+            throw e;
+
         } catch (Exception e) {
-            AgentLog.error(
-                    "Ошибка остановки видеопотока: "
-                            + safeMessage(e),
+            throw new VideoStreamException(
+                    "Не удалось остановить видеопоток",
                     e
             );
         }
     }
 
     public synchronized boolean isRunning() {
-        return gstreamerManager.isRunning();
-    }
+        try {
+            return gstreamerManager.isRunning();
 
-    private String safeMessage(Exception exception) {
-        String message = exception.getMessage();
+        } catch (VideoStreamException e) {
+            throw e;
 
-        return message == null || message.isBlank()
-                ? exception.getClass().getSimpleName()
-                : message;
+        } catch (Exception e) {
+            throw new VideoStreamException(
+                    "Не удалось получить состояние видеопотока",
+                    e
+            );
+        }
     }
 }
