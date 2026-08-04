@@ -1,6 +1,7 @@
 package com.agent.auth.service;
 
 import com.agent.config.AgentConfig;
+import com.agent.exception.AgentAuthenticationException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -13,37 +14,154 @@ import java.util.Map;
 
 public class AuthClient {
 
+    private static final int HTTP_OK = 200;
+
     private final AgentConfig config;
-    private final HttpClient httpClient = HttpClient.newHttpClient();
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final HttpClient httpClient;
+    private final ObjectMapper mapper;
 
     public AuthClient(AgentConfig config) {
-        this.config = config;
+        this(
+                config,
+                HttpClient.newHttpClient(),
+                new ObjectMapper()
+        );
     }
 
-    public String getToken() throws Exception {
-        Map<String, String> body = new HashMap<>();
-        body.put("username", config.getUsername());
-        body.put("password", config.getPassword());
+    public AuthClient(
+            AgentConfig config,
+            HttpClient httpClient,
+            ObjectMapper mapper) {
 
-        String json = mapper.writeValueAsString(body);
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(config.getAuthUrl()))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json))
-                .build();
-
-        HttpResponse<String> response = httpClient.send(
-                request,
-                HttpResponse.BodyHandlers.ofString()
-        );
-
-        if (response.statusCode() != 200) {
-            throw new RuntimeException("Auth failed: " + response.body());
+        if (config == null) {
+            throw new IllegalArgumentException(
+                    "AgentConfig не должен быть null"
+            );
         }
 
-        JsonNode jsonResponse = mapper.readTree(response.body());
-        return jsonResponse.get("token").asText();
+        this.config = config;
+        this.httpClient = httpClient;
+        this.mapper = mapper;
+    }
+
+    public String getToken() {
+        try {
+            String requestBody = createRequestBody();
+            HttpRequest request = createRequest(requestBody);
+
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString()
+            );
+
+            validateResponse(response);
+
+            return extractToken(response.body());
+
+        } catch (AgentAuthenticationException e) {
+            throw e;
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            throw new AgentAuthenticationException(
+                    "Авторизация агента была прервана",
+                    e
+            );
+
+        } catch (Exception e) {
+            throw new AgentAuthenticationException(
+                    "Не удалось выполнить авторизацию агента",
+                    e
+            );
+        }
+    }
+
+    private String createRequestBody() throws Exception {
+        Map<String, String> body = new HashMap<>();
+
+        body.put(
+                "username",
+                config.getUsername()
+        );
+
+        body.put(
+                "password",
+                config.getPassword()
+        );
+
+        return mapper.writeValueAsString(body);
+    }
+
+    private HttpRequest createRequest(
+            String requestBody) {
+
+        try {
+            return HttpRequest.newBuilder()
+                    .uri(URI.create(config.getAuthUrl()))
+                    .header(
+                            "Content-Type",
+                            "application/json"
+                    )
+                    .POST(
+                            HttpRequest.BodyPublishers
+                                    .ofString(requestBody)
+                    )
+                    .build();
+
+        } catch (Exception e) {
+            throw new AgentAuthenticationException(
+                    "Некорректный адрес сервера авторизации: "
+                            + config.getAuthUrl(),
+                    e
+            );
+        }
+    }
+
+    private void validateResponse(
+            HttpResponse<String> response) {
+
+        if (response.statusCode() == HTTP_OK) {
+            return;
+        }
+
+        throw new AgentAuthenticationException(
+                "Ошибка авторизации агента. HTTP-статус: "
+                        + response.statusCode()
+                        + ", ответ сервера: "
+                        + response.body()
+        );
+    }
+
+    private String extractToken(
+            String responseBody) {
+
+        try {
+            JsonNode jsonResponse =
+                    mapper.readTree(responseBody);
+
+            JsonNode tokenNode =
+                    jsonResponse.get("token");
+
+            if (tokenNode == null
+                    || tokenNode.isNull()
+                    || tokenNode.asText().isBlank()) {
+
+                throw new AgentAuthenticationException(
+                        "Сервер авторизации не вернул токен"
+                );
+            }
+
+            return tokenNode.asText();
+
+        } catch (AgentAuthenticationException e) {
+            throw e;
+
+        } catch (Exception e) {
+            throw new AgentAuthenticationException(
+                    "Не удалось прочитать ответ сервера авторизации",
+                    e
+            );
+        }
     }
 }

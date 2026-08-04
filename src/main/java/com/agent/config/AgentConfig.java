@@ -1,5 +1,6 @@
 package com.agent.config;
 
+import com.agent.exception.AgentConfigurationException;
 import com.agent.network.service.MacAddressProvider;
 
 import java.io.InputStream;
@@ -25,95 +26,178 @@ public class AgentConfig {
     private final int gstreamerHeight;
     private final int gstreamerFps;
 
-    private AgentConfig(Properties props) {
-        this.wsUrl = props.getProperty("server.ws.url");
-        this.authUrl = props.getProperty("server.auth.url");
-        this.pcName = props.getProperty("pc.name");
-        this.username = props.getProperty("auth.username");
-        this.password = props.getProperty("auth.password");
+    private AgentConfig(Properties properties) {
+        try {
+            this.wsUrl = getRequiredProperty(
+                    properties,
+                    "server.ws.url"
+            );
 
-        this.videoEnabled = Boolean.parseBoolean(
-                props.getProperty("video.enabled", "true")
-        );
+            this.authUrl = getRequiredProperty(
+                    properties,
+                    "server.auth.url"
+            );
 
-        this.videoPublicUrl = props.getProperty(
-                "video.public.url",
-                "http://127.0.0.1:8443"
-        );
+            this.pcName = getRequiredProperty(
+                    properties,
+                    "pc.name"
+            );
 
-        String baseStreamName =
-                props.getProperty(
-                        "video.stream.name",
-                        "desktop"
-                );
+            this.username = getRequiredProperty(
+                    properties,
+                    "auth.username"
+            );
 
-        String macSafe =
-                MacAddressProvider.getMacAddress()
-                        .replace(":", "")
-                        .toLowerCase();
+            this.password = getRequiredProperty(
+                    properties,
+                    "auth.password"
+            );
 
-        this.videoStreamName =
-                baseStreamName + "_" + macSafe;
+            this.videoEnabled = Boolean.parseBoolean(
+                    properties.getProperty(
+                            "video.enabled",
+                            "true"
+                    )
+            );
 
-        this.gstLaunchPath = props.getProperty(
-                "gst.launch.path",
-                "C:/gstreamer/1.0/msvc_x86_64/bin/gst-launch-1.0.exe"
-        );
+            this.videoPublicUrl = properties.getProperty(
+                    "video.public.url",
+                    "http://127.0.0.1:8443"
+            );
 
-        this.gstreamerWebrtcPort = Integer.parseInt(
-                props.getProperty(
-                        "gstreamer.webrtc.port",
-                        "8443"
-                )
-        );
+            String baseStreamName = properties.getProperty(
+                    "video.stream.name",
+                    "desktop"
+            );
 
-        this.gstreamerWidth = Integer.parseInt(
-                props.getProperty(
-                        "gstreamer.width",
-                        "1280"
-                )
-        );
+            String macSafe = MacAddressProvider.getMacAddress()
+                    .replace(":", "")
+                    .toLowerCase();
 
-        this.gstreamerHeight = Integer.parseInt(
-                props.getProperty(
-                        "gstreamer.height",
-                        "720"
-                )
-        );
+            this.videoStreamName =
+                    baseStreamName + "_" + macSafe;
 
-        this.gstreamerFps = Integer.parseInt(
-                props.getProperty(
-                        "gstreamer.fps",
-                        "30"
-                )
-        );
+            this.gstLaunchPath = properties.getProperty(
+                    "gst.launch.path",
+                    "C:/gstreamer/1.0/msvc_x86_64/bin/gst-launch-1.0.exe"
+            );
+
+            this.gstreamerWebrtcPort = getPositiveIntProperty(
+                    properties,
+                    "gstreamer.webrtc.port",
+                    8443
+            );
+
+            this.gstreamerWidth = getPositiveIntProperty(
+                    properties,
+                    "gstreamer.width",
+                    1280
+            );
+
+            this.gstreamerHeight = getPositiveIntProperty(
+                    properties,
+                    "gstreamer.height",
+                    720
+            );
+
+            this.gstreamerFps = getPositiveIntProperty(
+                    properties,
+                    "gstreamer.fps",
+                    30
+            );
+
+        } catch (AgentConfigurationException e) {
+            throw e;
+
+        } catch (Exception e) {
+            throw new AgentConfigurationException(
+                    "Не удалось обработать конфигурацию агента",
+                    e
+            );
+        }
     }
 
-    public static AgentConfig load() throws Exception {
-        Properties props = new Properties();
+    public static AgentConfig load() {
+        Properties properties = new Properties();
 
-        try (InputStream input =
-                     AgentConfig.class
-                             .getClassLoader()
-                             .getResourceAsStream(
-                                     "config.properties"
-                             )) {
+        try (InputStream input = AgentConfig.class
+                .getClassLoader()
+                .getResourceAsStream("config.properties")) {
 
             if (input == null) {
-                throw new RuntimeException(
-                        "config.properties not found"
+                throw new AgentConfigurationException(
+                        "Файл config.properties не найден"
                 );
             }
 
-            props.load(
+            properties.load(
                     new InputStreamReader(
                             input,
                             StandardCharsets.UTF_8
                     )
             );
+
+            return new AgentConfig(properties);
+
+        } catch (AgentConfigurationException e) {
+            throw e;
+
+        } catch (Exception e) {
+            throw new AgentConfigurationException(
+                    "Не удалось загрузить config.properties",
+                    e
+            );
+        }
+    }
+
+    private static String getRequiredProperty(
+            Properties properties,
+            String propertyName) {
+
+        String value = properties.getProperty(propertyName);
+
+        if (value == null || value.isBlank()) {
+            throw new AgentConfigurationException(
+                    "Не указан обязательный параметр конфигурации: "
+                            + propertyName
+            );
         }
 
-        return new AgentConfig(props);
+        return value.trim();
+    }
+
+    private static int getPositiveIntProperty(
+            Properties properties,
+            String propertyName,
+            int defaultValue) {
+
+        String rawValue = properties.getProperty(
+                propertyName,
+                String.valueOf(defaultValue)
+        );
+
+        try {
+            int value = Integer.parseInt(rawValue);
+
+            if (value <= 0) {
+                throw new AgentConfigurationException(
+                        "Параметр "
+                                + propertyName
+                                + " должен быть больше нуля"
+                );
+            }
+
+            return value;
+
+        } catch (NumberFormatException e) {
+            throw new AgentConfigurationException(
+                    "Параметр "
+                            + propertyName
+                            + " должен содержать целое число: "
+                            + rawValue,
+                    e
+            );
+        }
     }
 
     public String getWsUrl() {
