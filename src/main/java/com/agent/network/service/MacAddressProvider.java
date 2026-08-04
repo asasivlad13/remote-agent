@@ -1,58 +1,121 @@
 package com.agent.network.service;
 
+import com.agent.logging.AgentLog;
+
 import java.net.NetworkInterface;
 import java.util.Enumeration;
 
-public class MacAddressProvider {
+public final class MacAddressProvider {
 
-    private static final String FALLBACK_MAC = "AA:BB:CC:DD:EE:FF";
+    private static final String FALLBACK_MAC =
+            "AA:BB:CC:DD:EE:FF";
+
+    private static final String EMPTY_MAC =
+            "00:00:00:00:00:00";
 
     private MacAddressProvider() {
     }
 
     public static String getMacAddress() {
-        String macFromConfig = System.getProperty("pc.mac");
+        String macFromProperty =
+                System.getProperty("pc.mac");
 
-        if (macFromConfig != null && !macFromConfig.isEmpty()) {
-            System.out.println("  Using MAC from config: " + macFromConfig);
-            return macFromConfig;
+        if (macFromProperty != null
+                && !macFromProperty.isBlank()) {
+
+            String normalizedMac =
+                    macFromProperty.trim().toUpperCase();
+
+            AgentLog.info(
+                    "Используется MAC-адрес из системного параметра: "
+                            + normalizedMac
+            );
+
+            return normalizedMac;
         }
 
         try {
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            Enumeration<NetworkInterface> interfaces =
+                    NetworkInterface.getNetworkInterfaces();
 
-            while (interfaces.hasMoreElements()) {
-                NetworkInterface ni = interfaces.nextElement();
-                byte[] mac = ni.getHardwareAddress();
+            if (interfaces != null) {
+                while (interfaces.hasMoreElements()) {
+                    NetworkInterface networkInterface =
+                            interfaces.nextElement();
 
-                if (mac != null && mac.length == 6) {
+                    if (!isSuitable(networkInterface)) {
+                        continue;
+                    }
+
+                    byte[] mac =
+                            networkInterface.getHardwareAddress();
+
+                    if (mac == null || mac.length != 6) {
+                        continue;
+                    }
+
                     String detectedMac = formatMac(mac);
 
-                    if (!detectedMac.equals("00:00:00:00:00:00")) {
-                        System.out.println("  Auto-detected MAC: " + detectedMac);
+                    if (!EMPTY_MAC.equals(detectedMac)) {
+                        AgentLog.info(
+                                "Автоматически определён MAC-адрес: "
+                                        + detectedMac
+                        );
+
                         return detectedMac;
                     }
                 }
             }
+
         } catch (Exception e) {
-            System.err.println("Could not get MAC: " + e.getMessage());
+            AgentLog.warn(
+                    "Не удалось определить MAC-адрес: "
+                            + safeMessage(e)
+            );
         }
 
-        System.out.println("  Using fallback MAC: " + FALLBACK_MAC);
+        AgentLog.warn(
+                "Используется резервный MAC-адрес: "
+                        + FALLBACK_MAC
+        );
+
         return FALLBACK_MAC;
     }
 
+    private static boolean isSuitable(
+            NetworkInterface networkInterface) {
+
+        try {
+            return networkInterface.isUp()
+                    && !networkInterface.isLoopback()
+                    && !networkInterface.isVirtual();
+
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private static String formatMac(byte[] mac) {
-        StringBuilder sb = new StringBuilder();
+        StringBuilder result = new StringBuilder();
 
-        for (byte b : mac) {
-            sb.append(String.format("%02X", b)).append(":");
+        for (int index = 0; index < mac.length; index++) {
+            if (index > 0) {
+                result.append(':');
+            }
+
+            result.append(
+                    String.format("%02X", mac[index] & 0xFF)
+            );
         }
 
-        if (sb.length() > 0) {
-            sb.setLength(sb.length() - 1);
-        }
+        return result.toString();
+    }
 
-        return sb.toString();
+    private static String safeMessage(Exception exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }

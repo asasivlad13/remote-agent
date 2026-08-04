@@ -1,51 +1,72 @@
 package com.agent.video;
 
+import com.agent.logging.AgentLog;
 import com.agent.video.service.GStreamerManager;
 
 public class VideoStreamService {
 
     private final GStreamerManager gstreamerManager;
 
-    public VideoStreamService(GStreamerManager gstreamerManager) {
+    public VideoStreamService(
+            GStreamerManager gstreamerManager) {
+
+        if (gstreamerManager == null) {
+            throw new IllegalArgumentException(
+                    "GStreamerManager не должен быть null"
+            );
+        }
+
         this.gstreamerManager = gstreamerManager;
     }
 
     public synchronized void start() throws Exception {
-        if (gstreamerManager == null) {
-            throw new IllegalStateException("GStreamer manager is not initialized");
-        }
-
         if (gstreamerManager.isRunning()) {
-            System.out.println("Video stream already running");
+            AgentLog.info(
+                    "Видеопоток уже запущен"
+            );
             return;
         }
 
         gstreamerManager.start();
-        System.out.println("✓ Video stream started");
+
+        AgentLog.success(
+                "Видеопоток запущен"
+        );
     }
 
     public synchronized void stop() {
         try {
-            if (gstreamerManager == null) {
-                System.out.println("Video stream manager is not initialized");
-                return;
-            }
-
             if (!gstreamerManager.isRunning()) {
-                System.out.println("Video stream already stopped");
+                AgentLog.info(
+                        "Видеопоток уже остановлен"
+                );
                 return;
             }
 
             gstreamerManager.stop();
-            System.out.println("✓ Video stream stopped");
+
+            AgentLog.success(
+                    "Видеопоток остановлен"
+            );
 
         } catch (Exception e) {
-            System.err.println("Video stream stop failed: " + e.getMessage());
-            e.printStackTrace();
+            AgentLog.error(
+                    "Ошибка остановки видеопотока: "
+                            + safeMessage(e),
+                    e
+            );
         }
     }
 
     public synchronized boolean isRunning() {
-        return gstreamerManager != null && gstreamerManager.isRunning();
+        return gstreamerManager.isRunning();
+    }
+
+    private String safeMessage(Exception exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }

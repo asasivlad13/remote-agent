@@ -1,5 +1,6 @@
 package com.agent.gamepad.service;
 
+import com.agent.logging.AgentLog;
 import com.agent.process.ProcessRunner;
 
 import java.io.BufferedReader;
@@ -9,8 +10,11 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 public class GamepadProcessManager {
+
+    private static final long PROCESS_STOP_TIMEOUT_SECONDS = 2L;
 
     private final GamepadHelperLocator helperLocator;
     private final ProcessRunner processRunner;
@@ -25,30 +29,34 @@ public class GamepadProcessManager {
         );
     }
 
-    public GamepadProcessManager(GamepadHelperLocator helperLocator,
-                                 ProcessRunner processRunner) {
+    public GamepadProcessManager(
+            GamepadHelperLocator helperLocator,
+            ProcessRunner processRunner) {
+
         this.helperLocator = helperLocator;
         this.processRunner = processRunner;
     }
 
     public synchronized boolean start() {
-        if (isRunning() && writer != null) {
+        if (isReady()) {
             return true;
         }
 
+        closeWriter();
+        destroyProcess();
         clearState();
 
         try {
             File helperFile = helperLocator.locate();
 
-            System.out.println(
-                    "Gamepad helper expected path: "
+            AgentLog.info(
+                    "Ожидаемый путь к Gamepad Helper: "
                             + helperFile.getAbsolutePath()
             );
 
-            if (!helperFile.exists()) {
-                System.out.println(
-                        "✗ Gamepad helper not found: "
+            if (!helperFile.isFile()) {
+                AgentLog.error(
+                        "Gamepad Helper не найден: "
                                 + helperFile.getAbsolutePath()
                 );
                 return false;
@@ -71,20 +79,21 @@ public class GamepadProcessManager {
             startLogReader(startedProcess);
             startExitWatcher(startedProcess);
 
-            System.out.println(
-                    "✓ Gamepad helper process started: "
+            AgentLog.success(
+                    "Процесс Gamepad Helper запущен: "
                             + helperFile.getAbsolutePath()
             );
 
             return true;
 
         } catch (Exception e) {
-            System.out.println(
-                    "✗ Failed to start gamepad helper: "
-                            + e.getMessage()
+            AgentLog.error(
+                    "Не удалось запустить Gamepad Helper: "
+                            + safeMessage(e),
+                    e
             );
-            e.printStackTrace();
 
+            closeWriter();
             destroyProcess();
             clearState();
 
@@ -94,15 +103,15 @@ public class GamepadProcessManager {
 
     public synchronized boolean send(String json) {
         if (json == null || json.isBlank()) {
-            System.out.println(
-                    "✗ Empty gamepad helper command"
+            AgentLog.warn(
+                    "Получена пустая команда для Gamepad Helper"
             );
             return false;
         }
 
-        if (writer == null || !isRunning()) {
-            System.out.println(
-                    "✗ Gamepad helper writer is not ready"
+        if (!isReady()) {
+            AgentLog.warn(
+                    "Gamepad Helper не готов к приёму команды"
             );
             return false;
         }
@@ -115,12 +124,13 @@ public class GamepadProcessManager {
             return true;
 
         } catch (Exception e) {
-            System.out.println(
-                    "✗ Failed to send to gamepad helper: "
-                            + e.getMessage()
+            AgentLog.error(
+                    "Ошибка отправки команды в Gamepad Helper: "
+                            + safeMessage(e),
+                    e
             );
-            e.printStackTrace();
 
+            closeWriter();
             destroyProcess();
             clearState();
 
@@ -132,6 +142,10 @@ public class GamepadProcessManager {
         closeWriter();
         destroyProcess();
         clearState();
+
+        AgentLog.info(
+                "Процесс Gamepad Helper остановлен"
+        );
     }
 
     public synchronized boolean isRunning() {
@@ -153,16 +167,16 @@ public class GamepadProcessManager {
                 String line;
 
                 while ((line = reader.readLine()) != null) {
-                    System.out.println(
+                    AgentLog.raw(
                             "[gamepad-helper] " + line
                     );
                 }
 
             } catch (Exception e) {
                 if (processToRead.isAlive()) {
-                    System.out.println(
-                            "[gamepad-helper] output read stopped: "
-                                    + e.getMessage()
+                    AgentLog.warn(
+                            "Чтение вывода Gamepad Helper остановлено: "
+                                    + safeMessage(e)
                     );
                 }
             }
@@ -177,22 +191,22 @@ public class GamepadProcessManager {
             try {
                 int exitCode = processToWait.waitFor();
 
-                System.out.println(
-                        "[gamepad-helper] process exited with code "
+                AgentLog.info(
+                        "Gamepad Helper завершился с кодом "
                                 + exitCode
                 );
 
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
 
-                System.out.println(
-                        "[gamepad-helper] wait interrupted"
+                AgentLog.warn(
+                        "Ожидание завершения Gamepad Helper было прервано"
                 );
 
             } catch (Exception e) {
-                System.out.println(
-                        "[gamepad-helper] wait failed: "
-                                + e.getMessage()
+                AgentLog.error(
+                        "Ошибка ожидания завершения Gamepad Helper: "
+                                + safeMessage(e)
                 );
 
             } finally {
@@ -204,7 +218,9 @@ public class GamepadProcessManager {
         exitThread.start();
     }
 
-    private synchronized void clearStateIfCurrent(Process finishedProcess) {
+    private synchronized void clearStateIfCurrent(
+            Process finishedProcess) {
+
         if (process == finishedProcess) {
             closeWriter();
             clearState();
@@ -212,41 +228,76 @@ public class GamepadProcessManager {
     }
 
     private void closeWriter() {
-        if (writer == null) {
+        BufferedWriter currentWriter = writer;
+        writer = null;
+
+        if (currentWriter == null) {
             return;
         }
 
         try {
-            writer.close();
-        } catch (Exception ignored) {
+            currentWriter.close();
+        } catch (Exception e) {
+            AgentLog.warn(
+                    "Не удалось закрыть канал Gamepad Helper: "
+                            + safeMessage(e)
+            );
         }
     }
 
     private void destroyProcess() {
-        if (process == null) {
+        Process currentProcess = process;
+
+        if (currentProcess == null) {
             return;
         }
 
         try {
-            if (process.isAlive()) {
-                process.destroy();
-
-                try {
-                    process.waitFor();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-
-                if (process.isAlive()) {
-                    process.destroyForcibly();
-                }
+            if (!currentProcess.isAlive()) {
+                return;
             }
-        } catch (Exception ignored) {
+
+            currentProcess.destroy();
+
+            boolean stopped = currentProcess.waitFor(
+                    PROCESS_STOP_TIMEOUT_SECONDS,
+                    TimeUnit.SECONDS
+            );
+
+            if (!stopped && currentProcess.isAlive()) {
+                currentProcess.destroyForcibly();
+
+                currentProcess.waitFor(
+                        PROCESS_STOP_TIMEOUT_SECONDS,
+                        TimeUnit.SECONDS
+                );
+            }
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            if (currentProcess.isAlive()) {
+                currentProcess.destroyForcibly();
+            }
+
+        } catch (Exception e) {
+            AgentLog.warn(
+                    "Не удалось корректно завершить Gamepad Helper: "
+                            + safeMessage(e)
+            );
         }
     }
 
     private void clearState() {
         process = null;
         writer = null;
+    }
+
+    private String safeMessage(Exception exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }

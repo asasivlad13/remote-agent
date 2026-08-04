@@ -1,5 +1,6 @@
 package com.agent.gamepad.service;
 
+import com.agent.logging.AgentLog;
 import com.fasterxml.jackson.databind.JsonNode;
 
 public class VirtualGamepadService {
@@ -25,8 +26,10 @@ public class VirtualGamepadService {
         );
     }
 
-    public VirtualGamepadService(GamepadProcessManager processManager,
-                                 GamepadStateMapper stateMapper) {
+    public VirtualGamepadService(
+            GamepadProcessManager processManager,
+            GamepadStateMapper stateMapper) {
+
         this.processManager = processManager;
         this.stateMapper = stateMapper;
     }
@@ -38,22 +41,23 @@ public class VirtualGamepadService {
 
         if (processManager.send(CONNECT_COMMAND)) {
             connected = true;
+
+            AgentLog.success(
+                    "Виртуальный геймпад подключён"
+            );
         }
     }
 
     public synchronized void applyState(JsonNode json) {
         if (!ensureStarted()) {
-            System.out.println(
-                    "✗ Gamepad helper is not ready, state skipped"
+            AgentLog.warn(
+                    "Gamepad Helper не готов, состояние геймпада пропущено"
             );
             return;
         }
 
         if (!connected) {
-            boolean connectedSuccessfully =
-                    processManager.send(CONNECT_COMMAND);
-
-            if (!connectedSuccessfully) {
+            if (!processManager.send(CONNECT_COMMAND)) {
                 return;
             }
 
@@ -62,14 +66,19 @@ public class VirtualGamepadService {
 
         try {
             String stateJson = stateMapper.toJson(json);
-            processManager.send(stateJson);
+
+            if (!processManager.send(stateJson)) {
+                AgentLog.warn(
+                        "Состояние виртуального геймпада не отправлено"
+                );
+            }
 
         } catch (Exception e) {
-            System.out.println(
-                    "✗ Failed to apply gamepad state: "
-                            + e.getMessage()
+            AgentLog.error(
+                    "Ошибка применения состояния геймпада: "
+                            + safeMessage(e),
+                    e
             );
-            e.printStackTrace();
         }
     }
 
@@ -79,6 +88,10 @@ public class VirtualGamepadService {
         }
 
         connected = false;
+
+        AgentLog.info(
+                "Виртуальный геймпад отключён"
+        );
     }
 
     public synchronized void shutdown() {
@@ -89,6 +102,10 @@ public class VirtualGamepadService {
 
         processManager.stop();
         connected = false;
+
+        AgentLog.info(
+                "Сервис виртуального геймпада завершён"
+        );
     }
 
     private boolean ensureStarted() {
@@ -99,5 +116,13 @@ public class VirtualGamepadService {
         connected = false;
 
         return processManager.start();
+    }
+
+    private String safeMessage(Exception exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }

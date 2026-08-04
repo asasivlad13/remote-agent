@@ -1,19 +1,36 @@
 package com.agent.ui.service;
 
+import com.agent.logging.AgentLog;
 import com.fasterxml.jackson.databind.JsonNode;
 
 public class NotificationService {
 
     public void handleNotification(JsonNode json) {
-        String message = json.has("message")
-                ? json.get("message").asText()
-                : "Unknown notification";
+        String message = extractMessage(json);
 
-        System.out.println("🔔 NOTIFICATION: " + message);
+        AgentLog.info(
+                "Получено уведомление: " + message
+        );
 
         DesktopNotification.show(
                 "Remote PC",
                 message
         );
+    }
+
+    private String extractMessage(JsonNode json) {
+        if (json == null
+                || !json.has("message")
+                || json.get("message").isNull()) {
+
+            return "Получено уведомление без текста";
+        }
+
+        String message =
+                json.get("message").asText();
+
+        return message == null || message.isBlank()
+                ? "Получено уведомление без текста"
+                : message;
     }
 }
