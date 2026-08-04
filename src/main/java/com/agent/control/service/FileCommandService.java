@@ -3,6 +3,7 @@ package com.agent.control.service;
 import com.agent.file.listener.FileDownloadProgressListener;
 import com.agent.file.service.FileDownloadManager;
 import com.agent.file.service.FileTransferManager;
+import com.agent.logging.AgentLog;
 import com.fasterxml.jackson.databind.JsonNode;
 
 public class FileCommandService {
@@ -11,9 +12,11 @@ public class FileCommandService {
     private final FileDownloadManager fileDownloadManager;
     private final FileProgressSender progressSender;
 
-    public FileCommandService(FileTransferManager fileTransferManager,
-                              FileDownloadManager fileDownloadManager,
-                              FileProgressSender progressSender) {
+    public FileCommandService(
+            FileTransferManager fileTransferManager,
+            FileDownloadManager fileDownloadManager,
+            FileProgressSender progressSender) {
+
         this.fileTransferManager = fileTransferManager;
         this.fileDownloadManager = fileDownloadManager;
         this.progressSender = progressSender;
@@ -47,58 +50,123 @@ public class FileCommandService {
         String encryptionKey = json.get("encryptionKey").asText();
         String iv = json.get("iv").asText();
 
-        new Thread(() -> {
-            try {
-                fileDownloadManager.downloadFile(
+        Thread downloadThread = new Thread(
+                () -> downloadFile(
                         fileId,
                         fileName,
                         downloadUrl,
                         encryptionKey,
-                        iv,
-                        new FileDownloadProgressListener() {
-                            @Override
-                            public void onProgress(String fileId,
-                                                   String fileName,
-                                                   long downloadedBytes,
-                                                   long totalBytes,
-                                                   int percent) {
-                                progressSender.sendFileProgress(
-                                        fileId,
-                                        fileName,
-                                        downloadedBytes,
-                                        totalBytes,
-                                        percent
-                                );
-                            }
+                        iv
+                ),
+                "file-download-" + fileId
+        );
 
-                            @Override
-                            public void onComplete(String fileId, String fileName) {
-                                progressSender.sendFileDownloadComplete(fileId, fileName);
-                            }
-                        }
-                );
-            } catch (Exception e) {
-                System.err.println("File download error: " + e.getMessage());
-                e.printStackTrace();
-            }
-        }).start();
+        downloadThread.setDaemon(true);
+        downloadThread.start();
     }
 
     public void handleFilePause(JsonNode json) {
-        fileDownloadManager.pauseDownload(json.get("fileId").asText());
+        fileDownloadManager.pauseDownload(
+                json.get("fileId").asText()
+        );
     }
 
     public void handleFileResume(JsonNode json) {
-        fileDownloadManager.resumeDownload(json.get("fileId").asText());
+        fileDownloadManager.resumeDownload(
+                json.get("fileId").asText()
+        );
     }
 
     public void handleFileCancel(JsonNode json) {
-        if (json.has("fileId")) {
-            fileDownloadManager.cancelDownload(json.get("fileId").asText());
-        } else if (json.has("transferId")) {
-            fileTransferManager.cancelTransfer(json.get("transferId").asText());
-        } else {
-            System.out.println("  → FILE_CANCEL has no fileId or transferId");
+        if (json.has("fileId")
+                && !json.get("fileId").isNull()) {
+
+            fileDownloadManager.cancelDownload(
+                    json.get("fileId").asText()
+            );
+            return;
         }
+
+        if (json.has("transferId")
+                && !json.get("transferId").isNull()) {
+
+            fileTransferManager.cancelTransfer(
+                    json.get("transferId").asText()
+            );
+            return;
+        }
+
+        AgentLog.warn(
+                "Команда FILE_CANCEL не содержит fileId или transferId"
+        );
+    }
+
+    private void downloadFile(
+            String fileId,
+            String fileName,
+            String downloadUrl,
+            String encryptionKey,
+            String iv) {
+
+        try {
+            fileDownloadManager.downloadFile(
+                    fileId,
+                    fileName,
+                    downloadUrl,
+                    encryptionKey,
+                    iv,
+                    createProgressListener()
+            );
+
+        } catch (Exception e) {
+            AgentLog.error(
+                    "Ошибка скачивания файла "
+                            + fileName
+                            + ": "
+                            + safeMessage(e),
+                    e
+            );
+        }
+    }
+
+    private FileDownloadProgressListener createProgressListener() {
+        return new FileDownloadProgressListener() {
+
+            @Override
+            public void onProgress(
+                    String fileId,
+                    String fileName,
+                    long downloadedBytes,
+                    long totalBytes,
+                    int percent) {
+
+                progressSender.sendFileProgress(
+                        fileId,
+                        fileName,
+                        downloadedBytes,
+                        totalBytes,
+                        percent
+                );
+            }
+
+            @Override
+            public void onComplete(
+                    String fileId,
+                    String fileName) {
+
+                progressSender.sendFileDownloadComplete(
+                        fileId,
+                        fileName
+                );
+            }
+        };
+    }
+
+    private String safeMessage(Exception exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }

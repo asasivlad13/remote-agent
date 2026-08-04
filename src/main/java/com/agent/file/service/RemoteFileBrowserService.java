@@ -1,6 +1,8 @@
 package com.agent.file.service;
 
 import com.agent.file.model.RemoteFileListResult;
+import com.agent.logging.AgentLog;
+import com.agent.websocket.AgentMessageTypes;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.java_websocket.client.WebSocketClient;
@@ -15,7 +17,9 @@ public class RemoteFileBrowserService {
     private final RemoteDirectoryService directoryService;
     private final RemoteFileDownloadService downloadService;
 
-    public RemoteFileBrowserService(WebSocketClient client) {
+    public RemoteFileBrowserService(
+            WebSocketClient client) {
+
         this(
                 client,
                 new ObjectMapper(),
@@ -29,13 +33,16 @@ public class RemoteFileBrowserService {
             ObjectMapper mapper,
             RemoteDirectoryService directoryService,
             RemoteFileDownloadService downloadService) {
+
         this.client = client;
         this.mapper = mapper;
         this.directoryService = directoryService;
         this.downloadService = downloadService;
     }
 
-    public void handleRemoteFileList(JsonNode json) {
+    public void handleRemoteFileList(
+            JsonNode json) {
+
         String requestId = getText(
                 json,
                 "requestId",
@@ -57,44 +64,67 @@ public class RemoteFileBrowserService {
 
             response.put(
                     "type",
-                    "REMOTE_FILE_LIST_RESULT"
+                    AgentMessageTypes.REMOTE_FILE_LIST_RESULT
             );
-            response.put("requestId", requestId);
-            response.put("path", result.getPath());
+            response.put(
+                    "requestId",
+                    requestId
+            );
+            response.put(
+                    "path",
+                    result.getPath()
+            );
             response.put(
                     "parentPath",
                     result.getParentPath()
             );
-            response.put("items", result.getItems());
+            response.put(
+                    "items",
+                    result.getItems()
+            );
             response.put(
                     "truncated",
                     result.isTruncated()
             );
-            response.put("limit", result.getLimit());
+            response.put(
+                    "limit",
+                    result.getLimit()
+            );
 
             String responseJson =
-                    mapper.writeValueAsString(response);
-
-            System.out.println(
-                    "→ Remote file list result: "
-                            + result.getItems().size()
-                            + " items, "
-                            + responseJson.length()
-                            + " chars"
-            );
+                    mapper.writeValueAsString(
+                            response
+                    );
 
             client.send(responseJson);
 
+            AgentLog.info(
+                    "Отправлен список удалённых файлов: "
+                            + result.getItems().size()
+                            + " элементов, "
+                            + responseJson.length()
+                            + " символов"
+            );
+
         } catch (Exception e) {
+            AgentLog.error(
+                    "Ошибка чтения удалённой папки "
+                            + path
+                            + ": "
+                            + safeMessage(e)
+            );
+
             sendRemoteFileError(
                     requestId,
                     "Ошибка чтения папки: "
-                            + e.getMessage()
+                            + safeMessage(e)
             );
         }
     }
 
-    public void handleRemoteFileDownload(JsonNode json) {
+    public void handleRemoteFileDownload(
+            JsonNode json) {
+
         String requestId = getText(
                 json,
                 "requestId",
@@ -107,46 +137,79 @@ public class RemoteFileBrowserService {
                 ""
         );
 
+        AgentLog.info(
+                "Получен запрос удалённого скачивания файла: "
+                        + path
+        );
+
         downloadService.download(
                 requestId,
                 path
         );
     }
 
-    private String getText(JsonNode json,
-                           String field,
-                           String defaultValue) {
+    private String getText(
+            JsonNode json,
+            String field,
+            String defaultValue) {
+
         if (json == null
                 || !json.has(field)
                 || json.get(field).isNull()) {
+
             return defaultValue;
         }
 
-        return json.get(field).asText(defaultValue);
+        return json.get(field)
+                .asText(defaultValue);
     }
 
-    private void sendRemoteFileError(String requestId,
-                                     String message) {
+    private void sendRemoteFileError(
+            String requestId,
+            String messageText) {
+
         try {
-            Map<String, Object> error =
+            Map<String, Object> message =
                     new HashMap<>();
 
-            error.put(
+            message.put(
                     "type",
-                    "REMOTE_FILE_ERROR"
+                    AgentMessageTypes.REMOTE_FILE_ERROR
             );
-            error.put("requestId", requestId);
-            error.put("message", message);
+            message.put(
+                    "requestId",
+                    requestId
+            );
+            message.put(
+                    "message",
+                    messageText
+            );
 
             client.send(
-                    mapper.writeValueAsString(error)
+                    mapper.writeValueAsString(
+                            message
+                    )
             );
 
         } catch (Exception e) {
-            System.err.println(
-                    "Remote file error send failed: "
-                            + e.getMessage()
+            AgentLog.error(
+                    "Не удалось отправить ошибку удалённого файлового доступа: "
+                            + safeMessage(e),
+                    e
             );
         }
+    }
+
+    private String safeMessage(
+            Exception exception) {
+
+        String message =
+                exception.getMessage();
+
+        return message == null
+                || message.isBlank()
+                ? exception.getClass()
+                .getSimpleName()
+                : message;
     }
 }

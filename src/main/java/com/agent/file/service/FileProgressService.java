@@ -1,5 +1,7 @@
 package com.agent.file.service;
 
+import com.agent.logging.AgentLog;
+import com.agent.websocket.AgentMessageTypes;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.java_websocket.client.WebSocketClient;
 
@@ -9,53 +11,128 @@ import java.util.Map;
 public class FileProgressService {
 
     private final WebSocketClient client;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper;
 
-    public FileProgressService(WebSocketClient client) {
+    public FileProgressService(
+            WebSocketClient client) {
+
+        this(
+                client,
+                new ObjectMapper()
+        );
+    }
+
+    public FileProgressService(
+            WebSocketClient client,
+            ObjectMapper mapper) {
+
         this.client = client;
+        this.mapper = mapper;
     }
 
-    public void sendFileProgress(String pcName,
-                                 String macAddress,
-                                 String fileId,
-                                 String fileName,
-                                 long downloadedBytes,
-                                 long totalBytes,
-                                 int percent) {
-        try {
-            Map<String, Object> msg = new HashMap<>();
-            msg.put("type", "FILE_PROGRESS");
-            msg.put("pcName", pcName);
-            msg.put("mac", macAddress);
-            msg.put("fileId", fileId);
-            msg.put("fileName", fileName);
-            msg.put("downloadedBytes", downloadedBytes);
-            msg.put("totalBytes", totalBytes);
-            msg.put("percent", percent);
+    public void sendFileProgress(
+            String pcName,
+            String macAddress,
+            String fileId,
+            String fileName,
+            long downloadedBytes,
+            long totalBytes,
+            int percent) {
 
-            client.send(mapper.writeValueAsString(msg));
+        try {
+            Map<String, Object> message =
+                    new HashMap<>();
+
+            message.put(
+                    "type",
+                    AgentMessageTypes.FILE_PROGRESS
+            );
+            message.put("pcName", pcName);
+            message.put("mac", macAddress);
+            message.put("fileId", fileId);
+            message.put("fileName", fileName);
+            message.put(
+                    "downloadedBytes",
+                    downloadedBytes
+            );
+            message.put(
+                    "totalBytes",
+                    totalBytes
+            );
+            message.put(
+                    "percent",
+                    percent
+            );
+
+            send(message);
 
         } catch (Exception e) {
-            System.err.println("File progress send error: " + e.getMessage());
+            AgentLog.error(
+                    "Ошибка отправки прогресса файла "
+                            + fileName
+                            + ": "
+                            + safeMessage(e)
+            );
         }
     }
 
-    public void sendFileDownloadComplete(String pcName,
-                                         String macAddress,
-                                         String fileId,
-                                         String fileName) {
-        try {
-            Map<String, Object> msg = new HashMap<>();
-            msg.put("type", "FILE_DOWNLOAD_COMPLETE");
-            msg.put("pcName", pcName);
-            msg.put("mac", macAddress);
-            msg.put("fileId", fileId);
-            msg.put("fileName", fileName);
+    public void sendFileDownloadComplete(
+            String pcName,
+            String macAddress,
+            String fileId,
+            String fileName) {
 
-            client.send(mapper.writeValueAsString(msg));
+        try {
+            Map<String, Object> message =
+                    new HashMap<>();
+
+            message.put(
+                    "type",
+                    AgentMessageTypes.FILE_DOWNLOAD_COMPLETE
+            );
+            message.put("pcName", pcName);
+            message.put("mac", macAddress);
+            message.put("fileId", fileId);
+            message.put("fileName", fileName);
+
+            send(message);
+
+            AgentLog.success(
+                    "Серверу отправлено завершение скачивания файла: "
+                            + fileName
+            );
 
         } catch (Exception e) {
-            System.err.println("File complete send error: " + e.getMessage());
+            AgentLog.error(
+                    "Ошибка отправки завершения скачивания файла "
+                            + fileName
+                            + ": "
+                            + safeMessage(e)
+            );
         }
+    }
+
+    private void send(
+            Map<String, Object> message)
+            throws Exception {
+
+        client.send(
+                mapper.writeValueAsString(
+                        message
+                )
+        );
+    }
+
+    private String safeMessage(
+            Exception exception) {
+
+        String message =
+                exception.getMessage();
+
+        return message == null
+                || message.isBlank()
+                ? exception.getClass()
+                .getSimpleName()
+                : message;
     }
 }

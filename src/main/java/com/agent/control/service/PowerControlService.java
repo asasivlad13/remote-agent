@@ -1,5 +1,6 @@
 package com.agent.control.service;
 
+import com.agent.logging.AgentLog;
 import com.agent.system.PowerShellService;
 import com.agent.system.ShellCommandService;
 import com.agent.ui.service.BlackoutWindow;
@@ -7,11 +8,19 @@ import com.agent.video.VideoStreamService;
 
 public class PowerControlService {
 
+    private static final int SLEEP_BRIGHTNESS = 0;
+    private static final int WAKE_BRIGHTNESS = 70;
+
+    private static final int SLEEP_CPU_LIMIT = 30;
+    private static final int NORMAL_CPU_LIMIT = 100;
+
     private final VideoStreamService videoStreamService;
     private final ShellCommandService shellCommandService;
     private final PowerShellService powerShellService;
 
-    public PowerControlService(VideoStreamService videoStreamService) {
+    public PowerControlService(
+            VideoStreamService videoStreamService) {
+
         this(
                 videoStreamService,
                 new ShellCommandService(),
@@ -19,9 +28,11 @@ public class PowerControlService {
         );
     }
 
-    public PowerControlService(VideoStreamService videoStreamService,
-                               ShellCommandService shellCommandService,
-                               PowerShellService powerShellService) {
+    public PowerControlService(
+            VideoStreamService videoStreamService,
+            ShellCommandService shellCommandService,
+            PowerShellService powerShellService) {
+
         this.videoStreamService = videoStreamService;
         this.shellCommandService = shellCommandService;
         this.powerShellService = powerShellService;
@@ -29,46 +40,64 @@ public class PowerControlService {
 
     public void activateSoftSleep() {
         try {
-            System.out.println("Получена команда умного сна");
+            AgentLog.info(
+                    "Получена команда умного сна"
+            );
 
             stopVideoStream();
 
             Thread.sleep(1000);
 
-            shellCommandService.run("powercfg /setactive SCHEME_MIN");
+            shellCommandService.run(
+                    "powercfg /setactive SCHEME_MIN"
+            );
 
             limitCpuForSleep();
             enableUsbSelectiveSuspend();
             muteSound();
-
-            setBrightness(0);
+            setBrightness(SLEEP_BRIGHTNESS);
 
             Thread.sleep(500);
 
             BlackoutWindow.showBlackout();
 
-            System.out.println(
-                    "✓ Smart sleep: blackout enabled, brightness 0, video stopped, " +
-                            "sound muted, CPU limited, power saver enabled"
+            AgentLog.success(
+                    "Умный сон активирован: экран затемнён, "
+                            + "яркость снижена, видеопоток остановлен, "
+                            + "звук отключён, процессор ограничен"
+            );
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            AgentLog.warn(
+                    "Активация умного сна была прервана"
             );
 
         } catch (Exception e) {
-            System.err.println("Ошибка умного сна: " + e.getMessage());
-            e.printStackTrace();
+            AgentLog.error(
+                    "Ошибка активации умного сна: "
+                            + safeMessage(e),
+                    e
+            );
         }
     }
 
     public void deactivateSoftSleep() {
         try {
-            System.out.println("Получена команда умного пробуждения");
+            AgentLog.info(
+                    "Получена команда умного пробуждения"
+            );
 
             BlackoutWindow.hideBlackout();
 
             Thread.sleep(500);
 
-            setBrightness(70);
+            setBrightness(WAKE_BRIGHTNESS);
 
-            shellCommandService.run("powercfg /setactive SCHEME_BALANCED");
+            shellCommandService.run(
+                    "powercfg /setactive SCHEME_BALANCED"
+            );
 
             restoreCpuAfterWake();
             disableUsbSelectiveSuspend();
@@ -78,116 +107,161 @@ public class PowerControlService {
 
             startVideoStream();
 
-            System.out.println(
-                    "✓ Smart wake: blackout disabled, brightness restored, " +
-                            "sound enabled, CPU restored, video restarted"
+            AgentLog.success(
+                    "Умное пробуждение выполнено: затемнение отключено, "
+                            + "яркость и производительность восстановлены, "
+                            + "звук и видеопоток включены"
+            );
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            AgentLog.warn(
+                    "Умное пробуждение было прервано"
             );
 
         } catch (Exception e) {
-            System.err.println("Ошибка умного пробуждения: " + e.getMessage());
-            e.printStackTrace();
+            AgentLog.error(
+                    "Ошибка умного пробуждения: "
+                            + safeMessage(e),
+                    e
+            );
         }
     }
 
     private void setBrightness(int value) {
         try {
             String script =
-                    "$brightness = Get-WmiObject -Namespace root/WMI " +
-                            "-Class WmiMonitorBrightnessMethods; " +
-                            "if ($brightness -ne $null) { " +
-                            "$brightness.WmiSetBrightness(1, " + value + "); }";
+                    "$brightness = Get-WmiObject "
+                            + "-Namespace root/WMI "
+                            + "-Class WmiMonitorBrightnessMethods; "
+                            + "if ($brightness -ne $null) { "
+                            + "$brightness.WmiSetBrightness(1, "
+                            + value
+                            + "); }";
 
             powerShellService.run(script);
 
+            AgentLog.info(
+                    "Яркость экрана установлена на "
+                            + value
+                            + "%"
+            );
+
         } catch (Exception e) {
-            System.err.println(
-                    "Brightness change failed: " + e.getMessage()
+            AgentLog.error(
+                    "Ошибка изменения яркости экрана: "
+                            + safeMessage(e)
             );
         }
     }
 
     private void enableUsbSelectiveSuspend() {
         try {
-            shellCommandService.run(
-                    "powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 1"
-            );
-            shellCommandService.run(
-                    "powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 1"
-            );
-            shellCommandService.run(
-                    "powercfg /SETACTIVE SCHEME_CURRENT"
-            );
+            configureUsbSelectiveSuspend(1);
 
-            System.out.println("✓ USB selective suspend enabled");
+            AgentLog.success(
+                    "Выборочная приостановка USB включена"
+            );
 
         } catch (Exception e) {
-            System.err.println(
-                    "USB selective suspend enable failed: " + e.getMessage()
+            AgentLog.error(
+                    "Ошибка включения выборочной приостановки USB: "
+                            + safeMessage(e)
             );
         }
     }
 
     private void disableUsbSelectiveSuspend() {
         try {
-            shellCommandService.run(
-                    "powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 0"
-            );
-            shellCommandService.run(
-                    "powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND 0"
-            );
-            shellCommandService.run(
-                    "powercfg /SETACTIVE SCHEME_CURRENT"
-            );
+            configureUsbSelectiveSuspend(0);
 
-            System.out.println("✓ USB selective suspend disabled");
+            AgentLog.success(
+                    "Выборочная приостановка USB отключена"
+            );
 
         } catch (Exception e) {
-            System.err.println(
-                    "USB selective suspend disable failed: " + e.getMessage()
+            AgentLog.error(
+                    "Ошибка отключения выборочной приостановки USB: "
+                            + safeMessage(e)
             );
         }
     }
 
+    private void configureUsbSelectiveSuspend(
+            int enabledValue) throws Exception {
+
+        shellCommandService.run(
+                "powercfg /SETACVALUEINDEX "
+                        + "SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND "
+                        + enabledValue
+        );
+
+        shellCommandService.run(
+                "powercfg /SETDCVALUEINDEX "
+                        + "SCHEME_CURRENT SUB_USB USBSELECTIVE SUSPEND "
+                        + enabledValue
+        );
+
+        shellCommandService.run(
+                "powercfg /SETACTIVE SCHEME_CURRENT"
+        );
+    }
+
     private void limitCpuForSleep() {
         try {
-            shellCommandService.run(
-                    "powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 30"
-            );
-            shellCommandService.run(
-                    "powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 30"
-            );
-            shellCommandService.run(
-                    "powercfg /SETACTIVE SCHEME_CURRENT"
-            );
+            setCpuLimit(SLEEP_CPU_LIMIT);
 
-            System.out.println("✓ CPU limited to 30%");
+            AgentLog.success(
+                    "Максимальная производительность процессора ограничена до "
+                            + SLEEP_CPU_LIMIT
+                            + "%"
+            );
 
         } catch (Exception e) {
-            System.err.println(
-                    "CPU limit failed: " + e.getMessage()
+            AgentLog.error(
+                    "Ошибка ограничения производительности процессора: "
+                            + safeMessage(e)
             );
         }
     }
 
     private void restoreCpuAfterWake() {
         try {
-            shellCommandService.run(
-                    "powercfg /SETACVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100"
-            );
-            shellCommandService.run(
-                    "powercfg /SETDCVALUEINDEX SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100"
-            );
-            shellCommandService.run(
-                    "powercfg /SETACTIVE SCHEME_CURRENT"
-            );
+            setCpuLimit(NORMAL_CPU_LIMIT);
 
-            System.out.println("✓ CPU restored to 100%");
+            AgentLog.success(
+                    "Максимальная производительность процессора восстановлена до "
+                            + NORMAL_CPU_LIMIT
+                            + "%"
+            );
 
         } catch (Exception e) {
-            System.err.println(
-                    "CPU restore failed: " + e.getMessage()
+            AgentLog.error(
+                    "Ошибка восстановления производительности процессора: "
+                            + safeMessage(e)
             );
         }
+    }
+
+    private void setCpuLimit(int percent)
+            throws Exception {
+
+        shellCommandService.run(
+                "powercfg /SETACVALUEINDEX "
+                        + "SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX "
+                        + percent
+        );
+
+        shellCommandService.run(
+                "powercfg /SETDCVALUEINDEX "
+                        + "SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX "
+                        + percent
+        );
+
+        shellCommandService.run(
+                "powercfg /SETACTIVE SCHEME_CURRENT"
+        );
     }
 
     private void muteSound() {
@@ -196,11 +270,14 @@ public class PowerControlService {
                     "C:\\Windows\\nircmd.exe mutesysvolume 1"
             );
 
-            System.out.println("✓ Sound muted");
+            AgentLog.success(
+                    "Звук отключён"
+            );
 
         } catch (Exception e) {
-            System.err.println(
-                    "Mute sound failed: " + e.getMessage()
+            AgentLog.error(
+                    "Ошибка отключения звука: "
+                            + safeMessage(e)
             );
         }
     }
@@ -211,42 +288,67 @@ public class PowerControlService {
                     "C:\\Windows\\nircmd.exe mutesysvolume 0"
             );
 
-            System.out.println("✓ Sound unmuted");
+            AgentLog.success(
+                    "Звук включён"
+            );
 
         } catch (Exception e) {
-            System.err.println(
-                    "Unmute sound failed: " + e.getMessage()
+            AgentLog.error(
+                    "Ошибка включения звука: "
+                            + safeMessage(e)
             );
         }
     }
 
     private void stopVideoStream() {
         try {
-            if (videoStreamService != null
-                    && videoStreamService.isRunning()) {
+            if (videoStreamService == null) {
+                AgentLog.info(
+                        "Видеосервис отключён конфигурацией"
+                );
+                return;
+            }
+
+            if (videoStreamService.isRunning()) {
                 videoStreamService.stop();
             }
 
         } catch (Exception e) {
-            System.err.println(
-                    "Video stream stop failed: " + e.getMessage()
+            AgentLog.error(
+                    "Ошибка остановки видеопотока: "
+                            + safeMessage(e),
+                    e
             );
-            e.printStackTrace();
         }
     }
 
     private void startVideoStream() {
         try {
-            if (videoStreamService != null
-                    && !videoStreamService.isRunning()) {
+            if (videoStreamService == null) {
+                AgentLog.info(
+                        "Видеосервис отключён конфигурацией"
+                );
+                return;
+            }
+
+            if (!videoStreamService.isRunning()) {
                 videoStreamService.start();
             }
 
         } catch (Exception e) {
-            System.err.println(
-                    "Video stream start failed: " + e.getMessage()
+            AgentLog.error(
+                    "Ошибка запуска видеопотока: "
+                            + safeMessage(e),
+                    e
             );
-            e.printStackTrace();
         }
+    }
+
+    private String safeMessage(Exception exception) {
+        String message = exception.getMessage();
+
+        return message == null || message.isBlank()
+                ? exception.getClass().getSimpleName()
+                : message;
     }
 }
