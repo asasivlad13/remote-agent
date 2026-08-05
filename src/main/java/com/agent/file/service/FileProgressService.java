@@ -1,5 +1,6 @@
 package com.agent.file.service;
 
+import com.agent.exception.AgentProtocolException;
 import com.agent.logging.AgentLog;
 import com.agent.websocket.AgentMessageTypes;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,6 +26,18 @@ public class FileProgressService {
     public FileProgressService(
             WebSocketClient client,
             ObjectMapper mapper) {
+
+        if (client == null) {
+            throw new IllegalArgumentException(
+                    "WebSocketClient не должен быть null"
+            );
+        }
+
+        if (mapper == null) {
+            throw new IllegalArgumentException(
+                    "ObjectMapper не должен быть null"
+            );
+        }
 
         this.client = client;
         this.mapper = mapper;
@@ -66,12 +79,13 @@ public class FileProgressService {
 
             send(message);
 
-        } catch (Exception e) {
+        } catch (AgentProtocolException e) {
             AgentLog.error(
                     "Ошибка отправки прогресса файла "
                             + fileName
                             + ": "
-                            + safeMessage(e)
+                            + safeMessage(e),
+                    e
             );
         }
     }
@@ -102,25 +116,33 @@ public class FileProgressService {
                             + fileName
             );
 
-        } catch (Exception e) {
+        } catch (AgentProtocolException e) {
             AgentLog.error(
                     "Ошибка отправки завершения скачивания файла "
                             + fileName
                             + ": "
-                            + safeMessage(e)
+                            + safeMessage(e),
+                    e
             );
         }
     }
 
     private void send(
-            Map<String, Object> message)
-            throws Exception {
+            Map<String, Object> message) {
 
-        client.send(
-                mapper.writeValueAsString(
-                        message
-                )
-        );
+        try {
+            client.send(
+                    mapper.writeValueAsString(
+                            message
+                    )
+            );
+
+        } catch (Exception e) {
+            throw new AgentProtocolException(
+                    "Не удалось сформировать или отправить файловое сообщение",
+                    e
+            );
+        }
     }
 
     private String safeMessage(
@@ -131,8 +153,7 @@ public class FileProgressService {
 
         return message == null
                 || message.isBlank()
-                ? exception.getClass()
-                .getSimpleName()
+                ? exception.getClass().getSimpleName()
                 : message;
     }
 }

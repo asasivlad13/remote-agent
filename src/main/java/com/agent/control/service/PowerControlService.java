@@ -1,10 +1,13 @@
 package com.agent.control.service;
 
+import com.agent.exception.VideoStreamException;
 import com.agent.logging.AgentLog;
 import com.agent.system.PowerShellService;
 import com.agent.system.ShellCommandService;
 import com.agent.ui.service.BlackoutWindow;
 import com.agent.video.VideoStreamService;
+
+import java.io.IOException;
 
 public class PowerControlService {
 
@@ -73,7 +76,7 @@ public class PowerControlService {
                     "Активация умного сна была прервана"
             );
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             AgentLog.error(
                     "Ошибка активации умного сна: "
                             + safeMessage(e),
@@ -118,7 +121,7 @@ public class PowerControlService {
                     "Умное пробуждение было прервано"
             );
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             AgentLog.error(
                     "Ошибка умного пробуждения: "
                             + safeMessage(e),
@@ -146,7 +149,7 @@ public class PowerControlService {
                             + "%"
             );
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             AgentLog.error(
                     "Ошибка изменения яркости экрана: "
                             + safeMessage(e)
@@ -162,7 +165,7 @@ public class PowerControlService {
                     "Выборочная приостановка USB включена"
             );
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             AgentLog.error(
                     "Ошибка включения выборочной приостановки USB: "
                             + safeMessage(e)
@@ -178,7 +181,7 @@ public class PowerControlService {
                     "Выборочная приостановка USB отключена"
             );
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             AgentLog.error(
                     "Ошибка отключения выборочной приостановки USB: "
                             + safeMessage(e)
@@ -187,7 +190,7 @@ public class PowerControlService {
     }
 
     private void configureUsbSelectiveSuspend(
-            int enabledValue) throws Exception {
+            int enabledValue) throws IOException {
 
         shellCommandService.run(
                 "powercfg /SETACVALUEINDEX "
@@ -216,7 +219,7 @@ public class PowerControlService {
                             + "%"
             );
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             AgentLog.error(
                     "Ошибка ограничения производительности процессора: "
                             + safeMessage(e)
@@ -234,7 +237,7 @@ public class PowerControlService {
                             + "%"
             );
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             AgentLog.error(
                     "Ошибка восстановления производительности процессора: "
                             + safeMessage(e)
@@ -242,8 +245,8 @@ public class PowerControlService {
         }
     }
 
-    private void setCpuLimit(int percent)
-            throws Exception {
+    private void setCpuLimit(
+            int percent) throws IOException {
 
         shellCommandService.run(
                 "powercfg /SETACVALUEINDEX "
@@ -275,7 +278,7 @@ public class PowerControlService {
                 videoStreamService.stop();
             }
 
-        } catch (Exception e) {
+        } catch (VideoStreamException e) {
             AgentLog.error(
                     "Ошибка остановки видеопотока: "
                             + safeMessage(e),
@@ -297,7 +300,7 @@ public class PowerControlService {
                 videoStreamService.start();
             }
 
-        } catch (Exception e) {
+        } catch (VideoStreamException e) {
             AgentLog.error(
                     "Ошибка запуска видеопотока: "
                             + safeMessage(e),

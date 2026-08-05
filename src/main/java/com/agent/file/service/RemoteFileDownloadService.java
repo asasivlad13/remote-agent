@@ -1,10 +1,10 @@
 package com.agent.file.service;
 
+import com.agent.exception.FileOperationException;
 import com.agent.logging.AgentLog;
 import com.agent.websocket.AgentMessageTypes;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.java_websocket.client.WebSocketClient;
-import com.agent.exception.FileOperationException;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -35,6 +35,18 @@ public class RemoteFileDownloadService {
     public RemoteFileDownloadService(
             WebSocketClient client,
             ObjectMapper mapper) {
+
+        if (client == null) {
+            throw new IllegalArgumentException(
+                    "WebSocketClient не должен быть null"
+            );
+        }
+
+        if (mapper == null) {
+            throw new IllegalArgumentException(
+                    "ObjectMapper не должен быть null"
+            );
+        }
 
         this.client = client;
         this.mapper = mapper;
@@ -210,7 +222,7 @@ public class RemoteFileDownloadService {
 
             send(message);
 
-        } catch (Exception e) {
+        } catch (FileOperationException e) {
             throw new FileOperationException(
                     "Не удалось отправить начало скачивания файла "
                             + file.getName(),
@@ -279,6 +291,9 @@ public class RemoteFileDownloadService {
                 }
             }
 
+        } catch (FileOperationException e) {
+            throw e;
+
         } catch (Exception e) {
             throw new FileOperationException(
                     "Не удалось отправить содержимое файла "
@@ -306,7 +321,7 @@ public class RemoteFileDownloadService {
 
             send(message);
 
-        } catch (Exception e) {
+        } catch (FileOperationException e) {
             throw new FileOperationException(
                     "Не удалось отправить завершение скачивания файла "
                             + file.getName(),
@@ -338,7 +353,7 @@ public class RemoteFileDownloadService {
 
             send(message);
 
-        } catch (Exception e) {
+        } catch (FileOperationException e) {
             AgentLog.error(
                     "Не удалось отправить ошибку скачивания удалённого файла: "
                             + safeMessage(e),
@@ -348,14 +363,21 @@ public class RemoteFileDownloadService {
     }
 
     private void send(
-            Map<String, Object> message)
-            throws Exception {
+            Map<String, Object> message) {
 
-        client.send(
-                mapper.writeValueAsString(
-                        message
-                )
-        );
+        try {
+            client.send(
+                    mapper.writeValueAsString(
+                            message
+                    )
+            );
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось сформировать или отправить сообщение удалённого файла",
+                    e
+            );
+        }
     }
 
     private int calculatePercent(
@@ -380,8 +402,7 @@ public class RemoteFileDownloadService {
 
         return message == null
                 || message.isBlank()
-                ? exception.getClass()
-                .getSimpleName()
+                ? exception.getClass().getSimpleName()
                 : message;
     }
 }
