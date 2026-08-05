@@ -39,6 +39,18 @@ public class AuthClient {
             );
         }
 
+        if (httpClient == null) {
+            throw new IllegalArgumentException(
+                    "HttpClient не должен быть null"
+            );
+        }
+
+        if (mapper == null) {
+            throw new IllegalArgumentException(
+                    "ObjectMapper не должен быть null"
+            );
+        }
+
         this.config = config;
         this.httpClient = httpClient;
         this.mapper = mapper;
@@ -77,20 +89,28 @@ public class AuthClient {
         }
     }
 
-    private String createRequestBody() throws Exception {
-        Map<String, String> body = new HashMap<>();
+    private String createRequestBody() {
+        try {
+            Map<String, String> body = new HashMap<>();
 
-        body.put(
-                "username",
-                config.getUsername()
-        );
+            body.put(
+                    "username",
+                    config.getUsername()
+            );
 
-        body.put(
-                "password",
-                config.getPassword()
-        );
+            body.put(
+                    "password",
+                    config.getPassword()
+            );
 
-        return mapper.writeValueAsString(body);
+            return mapper.writeValueAsString(body);
+
+        } catch (Exception e) {
+            throw new AgentAuthenticationException(
+                    "Не удалось сформировать запрос авторизации",
+                    e
+            );
+        }
     }
 
     private HttpRequest createRequest(
