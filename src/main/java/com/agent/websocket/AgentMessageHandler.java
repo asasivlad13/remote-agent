@@ -1,6 +1,7 @@
 package com.agent.websocket;
 
 import com.agent.control.service.CommandDispatcher;
+import com.agent.exception.AgentProtocolException;
 import com.agent.file.service.RemoteFileBrowserService;
 import com.agent.logging.AgentLog;
 import com.agent.ui.service.NotificationService;
@@ -45,22 +46,17 @@ public class AgentMessageHandler {
         AgentLog.received(message);
 
         try {
-            JsonNode json = mapper.readTree(message);
+            JsonNode json = parseMessage(message);
 
             if (handleStatus(json)) {
                 return;
             }
 
-            if (!json.has("type")
-                    || json.get("type").isNull()) {
-
-                AgentLog.warn(
-                        "Входящее сообщение не содержит поле type"
-                );
-                return;
-            }
-
-            String type = json.get("type").asText();
+            String type = getRequiredText(
+                    json,
+                    "type",
+                    "Входящее WebSocket-сообщение"
+            );
 
             switch (type) {
                 case AgentMessageTypes.REMOTE_FILE_LIST:
@@ -94,6 +90,13 @@ public class AgentMessageHandler {
                     break;
             }
 
+        } catch (AgentProtocolException e) {
+            AgentLog.error(
+                    "Ошибка протокола агента: "
+                            + e.getMessage(),
+                    e
+            );
+
         } catch (Exception e) {
             AgentLog.error(
                     "Ошибка обработки входящего сообщения: "
@@ -103,13 +106,68 @@ public class AgentMessageHandler {
         }
     }
 
-    private boolean handleStatus(JsonNode json) {
-        if (!json.has("status")
-                || json.get("status").isNull()) {
+    private JsonNode parseMessage(
+            String message) {
+
+        if (message == null
+                || message.isBlank()) {
+
+            throw new AgentProtocolException(
+                    "Получено пустое WebSocket-сообщение"
+            );
+        }
+
+        try {
+            JsonNode json =
+                    mapper.readTree(message);
+
+            if (json == null
+                    || !json.isObject()) {
+
+                throw new AgentProtocolException(
+                        "WebSocket-сообщение должно содержать JSON-объект"
+                );
+            }
+
+            return json;
+
+        } catch (AgentProtocolException e) {
+            throw e;
+
+        } catch (Exception e) {
+            throw new AgentProtocolException(
+                    "Получено некорректное JSON-сообщение",
+                    e
+            );
+        }
+    }
+
+    private boolean handleStatus(
+            JsonNode json) {
+
+        JsonNode statusNode =
+                json.get("status");
+
+        if (statusNode == null
+                || statusNode.isNull()) {
+
             return false;
         }
 
-        String status = json.get("status").asText();
+        if (!statusNode.isTextual()) {
+            throw new AgentProtocolException(
+                    "Поле status должно содержать строку"
+            );
+        }
+
+        String status =
+                statusNode.asText();
+
+        if (status.isBlank()) {
+            throw new AgentProtocolException(
+                    "Поле status не должно быть пустым"
+            );
+        }
 
         AgentLog.success(
                 "Статус сервера: " + status
@@ -118,19 +176,14 @@ public class AgentMessageHandler {
         return true;
     }
 
-    private void handleCommand(JsonNode json)
-            throws Exception {
+    private void handleCommand(
+            JsonNode json) throws Exception {
 
-        if (!json.has("action")
-                || json.get("action").isNull()) {
-
-            AgentLog.warn(
-                    "Команда не содержит поле action"
-            );
-            return;
-        }
-
-        String action = json.get("action").asText();
+        String action = getRequiredText(
+                json,
+                "action",
+                "Команда агента"
+        );
 
         AgentLog.info(
                 "Получена команда: " + action
@@ -142,12 +195,15 @@ public class AgentMessageHandler {
         );
     }
 
-    private void handleSettings(JsonNode json) {
+    private void handleSettings(
+            JsonNode json) {
+
         String resolution =
-                json.has("resolution")
-                        && !json.get("resolution").isNull()
-                        ? json.get("resolution").asText()
-                        : "не указано";
+                getOptionalText(
+                        json,
+                        "resolution",
+                        "не указано"
+                );
 
         AgentLog.info(
                 "Запрошены настройки разрешения: "
@@ -155,11 +211,86 @@ public class AgentMessageHandler {
         );
     }
 
-    private String safeMessage(Exception exception) {
-        String message = exception.getMessage();
+    private String getRequiredText(
+            JsonNode json,
+            String fieldName,
+            String context) {
 
-        return message == null || message.isBlank()
-                ? exception.getClass().getSimpleName()
+        JsonNode fieldNode =
+                json.get(fieldName);
+
+        if (fieldNode == null
+                || fieldNode.isNull()) {
+
+            throw new AgentProtocolException(
+                    context
+                            + " не содержит обязательное поле "
+                            + fieldName
+            );
+        }
+
+        if (!fieldNode.isTextual()) {
+            throw new AgentProtocolException(
+                    "Поле "
+                            + fieldName
+                            + " должно содержать строку"
+            );
+        }
+
+        String value =
+                fieldNode.asText();
+
+        if (value.isBlank()) {
+            throw new AgentProtocolException(
+                    "Поле "
+                            + fieldName
+                            + " не должно быть пустым"
+            );
+        }
+
+        return value;
+    }
+
+    private String getOptionalText(
+            JsonNode json,
+            String fieldName,
+            String defaultValue) {
+
+        JsonNode fieldNode =
+                json.get(fieldName);
+
+        if (fieldNode == null
+                || fieldNode.isNull()) {
+
+            return defaultValue;
+        }
+
+        if (!fieldNode.isTextual()) {
+            throw new AgentProtocolException(
+                    "Поле "
+                            + fieldName
+                            + " должно содержать строку"
+            );
+        }
+
+        String value =
+                fieldNode.asText();
+
+        return value.isBlank()
+                ? defaultValue
+                : value;
+    }
+
+    private String safeMessage(
+            Exception exception) {
+
+        String message =
+                exception.getMessage();
+
+        return message == null
+                || message.isBlank()
+                ? exception.getClass()
+                .getSimpleName()
                 : message;
     }
 }

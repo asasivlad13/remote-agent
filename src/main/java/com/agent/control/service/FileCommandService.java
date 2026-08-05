@@ -1,5 +1,6 @@
 package com.agent.control.service;
 
+import com.agent.exception.AgentProtocolException;
 import com.agent.file.listener.FileDownloadProgressListener;
 import com.agent.file.service.FileDownloadManager;
 import com.agent.file.service.FileTransferManager;
@@ -22,33 +23,101 @@ public class FileCommandService {
         this.progressSender = progressSender;
     }
 
-    public void handleFileStart(JsonNode json) throws Exception {
+    public void handleFileStart(
+            JsonNode json) {
+
+        String transferId = getRequiredText(
+                json,
+                "transferId",
+                "FILE_START"
+        );
+
+        String fileName = getRequiredText(
+                json,
+                "fileName",
+                "FILE_START"
+        );
+
+        long fileSize = getRequiredLong(
+                json,
+                "fileSize",
+                "FILE_START"
+        );
+
+        if (fileSize < 0) {
+            throw new AgentProtocolException(
+                    "Команда FILE_START содержит отрицательный fileSize"
+            );
+        }
+
         fileTransferManager.startTransfer(
-                json.get("transferId").asText(),
-                json.get("fileName").asText(),
-                json.get("fileSize").asLong()
+                transferId,
+                fileName,
+                fileSize
         );
     }
 
-    public void handleFileChunk(JsonNode json) throws Exception {
+    public void handleFileChunk(
+            JsonNode json) {
+
         fileTransferManager.receiveChunk(
-                json.get("transferId").asText(),
-                json.get("chunk").asText()
+                getRequiredText(
+                        json,
+                        "transferId",
+                        "FILE_CHUNK"
+                ),
+                getRequiredText(
+                        json,
+                        "chunk",
+                        "FILE_CHUNK"
+                )
         );
     }
 
-    public void handleFileEnd(JsonNode json) throws Exception {
+    public void handleFileEnd(
+            JsonNode json) {
+
         fileTransferManager.finishTransfer(
-                json.get("transferId").asText()
+                getRequiredText(
+                        json,
+                        "transferId",
+                        "FILE_END"
+                )
         );
     }
 
-    public void handleFileDownload(JsonNode json) {
-        String fileId = json.get("fileId").asText();
-        String fileName = json.get("fileName").asText();
-        String downloadUrl = json.get("downloadUrl").asText();
-        String encryptionKey = json.get("encryptionKey").asText();
-        String iv = json.get("iv").asText();
+    public void handleFileDownload(
+            JsonNode json) {
+
+        String fileId = getRequiredText(
+                json,
+                "fileId",
+                "FILE_DOWNLOAD"
+        );
+
+        String fileName = getRequiredText(
+                json,
+                "fileName",
+                "FILE_DOWNLOAD"
+        );
+
+        String downloadUrl = getRequiredText(
+                json,
+                "downloadUrl",
+                "FILE_DOWNLOAD"
+        );
+
+        String encryptionKey = getRequiredText(
+                json,
+                "encryptionKey",
+                "FILE_DOWNLOAD"
+        );
+
+        String iv = getRequiredText(
+                json,
+                "iv",
+                "FILE_DOWNLOAD"
+        );
 
         Thread downloadThread = new Thread(
                 () -> downloadFile(
@@ -65,38 +134,60 @@ public class FileCommandService {
         downloadThread.start();
     }
 
-    public void handleFilePause(JsonNode json) {
+    public void handleFilePause(
+            JsonNode json) {
+
         fileDownloadManager.pauseDownload(
-                json.get("fileId").asText()
+                getRequiredText(
+                        json,
+                        "fileId",
+                        "FILE_PAUSE"
+                )
         );
     }
 
-    public void handleFileResume(JsonNode json) {
+    public void handleFileResume(
+            JsonNode json) {
+
         fileDownloadManager.resumeDownload(
-                json.get("fileId").asText()
+                getRequiredText(
+                        json,
+                        "fileId",
+                        "FILE_RESUME"
+                )
         );
     }
 
-    public void handleFileCancel(JsonNode json) {
-        if (json.has("fileId")
-                && !json.get("fileId").isNull()) {
+    public void handleFileCancel(
+            JsonNode json) {
 
+        String fileId =
+                getOptionalText(
+                        json,
+                        "fileId"
+                );
+
+        if (fileId != null) {
             fileDownloadManager.cancelDownload(
-                    json.get("fileId").asText()
+                    fileId
             );
             return;
         }
 
-        if (json.has("transferId")
-                && !json.get("transferId").isNull()) {
+        String transferId =
+                getOptionalText(
+                        json,
+                        "transferId"
+                );
 
+        if (transferId != null) {
             fileTransferManager.cancelTransfer(
-                    json.get("transferId").asText()
+                    transferId
             );
             return;
         }
 
-        AgentLog.warn(
+        throw new AgentProtocolException(
                 "Команда FILE_CANCEL не содержит fileId или transferId"
         );
     }
@@ -129,7 +220,9 @@ public class FileCommandService {
         }
     }
 
-    private FileDownloadProgressListener createProgressListener() {
+    private FileDownloadProgressListener
+    createProgressListener() {
+
         return new FileDownloadProgressListener() {
 
             @Override
@@ -154,19 +247,157 @@ public class FileCommandService {
                     String fileId,
                     String fileName) {
 
-                progressSender.sendFileDownloadComplete(
-                        fileId,
-                        fileName
-                );
+                progressSender
+                        .sendFileDownloadComplete(
+                                fileId,
+                                fileName
+                        );
             }
         };
     }
 
-    private String safeMessage(Exception exception) {
-        String message = exception.getMessage();
+    private String getRequiredText(
+            JsonNode json,
+            String fieldName,
+            String commandName) {
 
-        return message == null || message.isBlank()
-                ? exception.getClass().getSimpleName()
+        JsonNode fieldNode =
+                getRequiredNode(
+                        json,
+                        fieldName,
+                        commandName
+                );
+
+        if (!fieldNode.isTextual()) {
+            throw new AgentProtocolException(
+                    "Поле "
+                            + fieldName
+                            + " команды "
+                            + commandName
+                            + " должно содержать строку"
+            );
+        }
+
+        String value =
+                fieldNode.asText();
+
+        if (value.isBlank()) {
+            throw new AgentProtocolException(
+                    "Поле "
+                            + fieldName
+                            + " команды "
+                            + commandName
+                            + " не должно быть пустым"
+            );
+        }
+
+        return value;
+    }
+
+    private long getRequiredLong(
+            JsonNode json,
+            String fieldName,
+            String commandName) {
+
+        JsonNode fieldNode =
+                getRequiredNode(
+                        json,
+                        fieldName,
+                        commandName
+                );
+
+        if (!fieldNode.isIntegralNumber()) {
+            throw new AgentProtocolException(
+                    "Поле "
+                            + fieldName
+                            + " команды "
+                            + commandName
+                            + " должно содержать целое число"
+            );
+        }
+
+        return fieldNode.asLong();
+    }
+
+    private JsonNode getRequiredNode(
+            JsonNode json,
+            String fieldName,
+            String commandName) {
+
+        if (json == null
+                || !json.isObject()) {
+
+            throw new AgentProtocolException(
+                    "Команда "
+                            + commandName
+                            + " не содержит корректный JSON-объект"
+            );
+        }
+
+        JsonNode fieldNode =
+                json.get(fieldName);
+
+        if (fieldNode == null
+                || fieldNode.isNull()) {
+
+            throw new AgentProtocolException(
+                    "Команда "
+                            + commandName
+                            + " не содержит обязательное поле "
+                            + fieldName
+            );
+        }
+
+        return fieldNode;
+    }
+
+    private String getOptionalText(
+            JsonNode json,
+            String fieldName) {
+
+        if (json == null
+                || !json.isObject()) {
+
+            throw new AgentProtocolException(
+                    "Получена некорректная файловая команда"
+            );
+        }
+
+        JsonNode fieldNode =
+                json.get(fieldName);
+
+        if (fieldNode == null
+                || fieldNode.isNull()) {
+
+            return null;
+        }
+
+        if (!fieldNode.isTextual()) {
+            throw new AgentProtocolException(
+                    "Поле "
+                            + fieldName
+                            + " должно содержать строку"
+            );
+        }
+
+        String value =
+                fieldNode.asText();
+
+        return value.isBlank()
+                ? null
+                : value;
+    }
+
+    private String safeMessage(
+            Exception exception) {
+
+        String message =
+                exception.getMessage();
+
+        return message == null
+                || message.isBlank()
+                ? exception.getClass()
+                .getSimpleName()
                 : message;
     }
 }

@@ -19,6 +19,7 @@ import com.agent.command.handler.MouseMoveHandler;
 import com.agent.command.handler.MouseWheelHandler;
 import com.agent.command.handler.SoftSleepHandler;
 import com.agent.command.handler.SoftWakeHandler;
+import com.agent.exception.AgentProtocolException;
 import com.agent.gamepad.service.VirtualGamepadService;
 import com.agent.logging.AgentLog;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -41,28 +42,64 @@ public class CommandDispatcher {
 
         registerHandlers(
                 List.of(
-                        new MouseMoveHandler(mouseControlService),
-                        new MouseClickHandler(mouseControlService),
-                        new MouseWheelHandler(mouseControlService),
+                        new MouseMoveHandler(
+                                mouseControlService
+                        ),
+                        new MouseClickHandler(
+                                mouseControlService
+                        ),
+                        new MouseWheelHandler(
+                                mouseControlService
+                        ),
 
-                        new KeyPressHandler(keyboardControlService),
-                        new KeyReleaseHandler(keyboardControlService),
-                        new KeyComboHandler(keyboardControlService),
+                        new KeyPressHandler(
+                                keyboardControlService
+                        ),
+                        new KeyReleaseHandler(
+                                keyboardControlService
+                        ),
+                        new KeyComboHandler(
+                                keyboardControlService
+                        ),
 
-                        new GamepadConnectHandler(virtualGamepadService),
-                        new GamepadStateHandler(virtualGamepadService),
-                        new GamepadDisconnectHandler(virtualGamepadService),
+                        new GamepadConnectHandler(
+                                virtualGamepadService
+                        ),
+                        new GamepadStateHandler(
+                                virtualGamepadService
+                        ),
+                        new GamepadDisconnectHandler(
+                                virtualGamepadService
+                        ),
 
-                        new SoftSleepHandler(powerControlService),
-                        new SoftWakeHandler(powerControlService),
+                        new SoftSleepHandler(
+                                powerControlService
+                        ),
+                        new SoftWakeHandler(
+                                powerControlService
+                        ),
 
-                        new FileStartHandler(fileCommandService),
-                        new FileChunkHandler(fileCommandService),
-                        new FileEndHandler(fileCommandService),
-                        new FileDownloadHandler(fileCommandService),
-                        new FilePauseHandler(fileCommandService),
-                        new FileResumeHandler(fileCommandService),
-                        new FileCancelHandler(fileCommandService)
+                        new FileStartHandler(
+                                fileCommandService
+                        ),
+                        new FileChunkHandler(
+                                fileCommandService
+                        ),
+                        new FileEndHandler(
+                                fileCommandService
+                        ),
+                        new FileDownloadHandler(
+                                fileCommandService
+                        ),
+                        new FilePauseHandler(
+                                fileCommandService
+                        ),
+                        new FileResumeHandler(
+                                fileCommandService
+                        ),
+                        new FileCancelHandler(
+                                fileCommandService
+                        )
                 )
         );
 
@@ -76,22 +113,32 @@ public class CommandDispatcher {
             String action,
             JsonNode json) throws Exception {
 
-        if (action == null || action.isBlank()) {
-            AgentLog.warn(
+        if (action == null
+                || action.isBlank()) {
+
+            throw new AgentProtocolException(
                     "Получена команда без названия действия"
             );
-            return;
+        }
+
+        if (json == null
+                || !json.isObject()) {
+
+            throw new AgentProtocolException(
+                    "Команда "
+                            + action
+                            + " не содержит корректный JSON-объект"
+            );
         }
 
         CommandHandler handler =
                 handlers.get(action);
 
         if (handler == null) {
-            AgentLog.warn(
+            throw new AgentProtocolException(
                     "Неизвестная команда агента: "
                             + action
             );
-            return;
         }
 
         handler.handle(json);
@@ -100,17 +147,35 @@ public class CommandDispatcher {
     private void registerHandlers(
             List<CommandHandler> commandHandlers) {
 
-        for (CommandHandler handler : commandHandlers) {
-            String action = handler.getAction();
+        if (commandHandlers == null) {
+            throw new IllegalArgumentException(
+                    "Список обработчиков не должен быть null"
+            );
+        }
 
-            if (action == null || action.isBlank()) {
+        for (CommandHandler handler : commandHandlers) {
+            if (handler == null) {
+                throw new IllegalArgumentException(
+                        "Обработчик команды не должен быть null"
+                );
+            }
+
+            String action =
+                    handler.getAction();
+
+            if (action == null
+                    || action.isBlank()) {
+
                 throw new IllegalArgumentException(
                         "Обработчик команды содержит пустое действие"
                 );
             }
 
             CommandHandler previousHandler =
-                    handlers.put(action, handler);
+                    handlers.put(
+                            action,
+                            handler
+                    );
 
             if (previousHandler != null) {
                 throw new IllegalStateException(
