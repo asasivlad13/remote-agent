@@ -1,5 +1,6 @@
 package com.agent.file.service;
 
+import com.agent.exception.FileOperationException;
 import com.agent.logging.AgentLog;
 import com.agent.ui.service.DesktopNotification;
 
@@ -26,156 +27,207 @@ public class FileTransferManager {
     public void startTransfer(
             String transferId,
             String fileName,
-            long fileSize) throws Exception {
+            long fileSize) {
+
+        validateTransferId(transferId);
 
         String safeFileName =
                 sanitizeFileName(fileName);
 
-        File targetDirectory =
-                Paths.get(
-                        System.getProperty("user.home"),
-                        "Downloads",
-                        "RemotePC"
-                ).toFile();
+        try {
+            File targetDirectory =
+                    Paths.get(
+                            System.getProperty("user.home"),
+                            "Downloads",
+                            "RemotePC"
+                    ).toFile();
 
-        if (!targetDirectory.exists()
-                && !targetDirectory.mkdirs()) {
+            if (!targetDirectory.exists()
+                    && !targetDirectory.mkdirs()) {
 
-            throw new IllegalStateException(
-                    "Не удалось создать папку: "
-                            + targetDirectory
-                            .getAbsolutePath()
+                throw new FileOperationException(
+                        "Не удалось создать папку для приёма файлов: "
+                                + targetDirectory.getAbsolutePath()
+                );
+            }
+
+            File targetFile =
+                    new File(
+                            targetDirectory,
+                            safeFileName
+                    );
+
+            TransferState previousState =
+                    transfers.remove(transferId);
+
+            closeTransferQuietly(previousState);
+
+            TransferState state =
+                    new TransferState();
+
+            state.fileName = safeFileName;
+            state.fileSize = fileSize;
+            state.outputStream =
+                    new FileOutputStream(targetFile);
+
+            transfers.put(
+                    transferId,
+                    state
+            );
+
+            AgentLog.info(
+                    "Начат приём файла: "
+                            + safeFileName
+                            + ", ID передачи: "
+                            + transferId
+            );
+
+            AgentLog.info(
+                    "Ожидаемый размер файла: "
+                            + fileSize
+                            + " байт"
+            );
+
+            AgentLog.info(
+                    "Файл будет сохранён: "
+                            + targetFile.getAbsolutePath()
+            );
+
+        } catch (FileOperationException e) {
+            throw e;
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось начать приём файла "
+                            + safeFileName,
+                    e
             );
         }
-
-        File targetFile =
-                new File(
-                        targetDirectory,
-                        safeFileName
-                );
-
-        TransferState previousState =
-                transfers.remove(transferId);
-
-        closeTransferQuietly(previousState);
-
-        TransferState state =
-                new TransferState();
-
-        state.fileName = safeFileName;
-        state.fileSize = fileSize;
-        state.outputStream =
-                new FileOutputStream(targetFile);
-
-        transfers.put(
-                transferId,
-                state
-        );
-
-        AgentLog.info(
-                "Начат приём файла: "
-                        + safeFileName
-                        + ", ID передачи: "
-                        + transferId
-        );
-
-        AgentLog.info(
-                "Ожидаемый размер файла: "
-                        + fileSize
-                        + " байт"
-        );
-
-        AgentLog.info(
-                "Файл будет сохранён: "
-                        + targetFile.getAbsolutePath()
-        );
     }
 
     public void receiveChunk(
             String transferId,
-            String base64Chunk) throws Exception {
+            String base64Chunk) {
+
+        validateTransferId(transferId);
 
         TransferState state =
                 transfers.get(transferId);
 
         if (state == null) {
-            AgentLog.warn(
-                    "Получена часть неизвестной передачи файла: "
+            throw new FileOperationException(
+                    "Не найдена активная передача файла: "
                             + transferId
             );
-            return;
         }
 
-        byte[] data =
-                Base64.getDecoder()
-                        .decode(base64Chunk);
+        if (base64Chunk == null
+                || base64Chunk.isBlank()) {
 
-        state.outputStream.write(data);
-        state.receivedBytes += data.length;
+            throw new FileOperationException(
+                    "Получена пустая часть файла для передачи: "
+                            + transferId
+            );
+        }
 
-        AgentLog.info(
-                "Получена часть файла "
-                        + state.fileName
-                        + ": "
-                        + state.receivedBytes
-                        + " из "
-                        + state.fileSize
-                        + " байт"
-        );
+        try {
+            byte[] data =
+                    Base64.getDecoder()
+                            .decode(base64Chunk);
+
+            state.outputStream.write(data);
+            state.receivedBytes += data.length;
+
+            AgentLog.info(
+                    "Получена часть файла "
+                            + state.fileName
+                            + ": "
+                            + state.receivedBytes
+                            + " из "
+                            + state.fileSize
+                            + " байт"
+            );
+
+        } catch (IllegalArgumentException e) {
+            throw new FileOperationException(
+                    "Получена некорректная Base64-часть файла: "
+                            + state.fileName,
+                    e
+            );
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось записать часть файла "
+                            + state.fileName,
+                    e
+            );
+        }
     }
 
     public void finishTransfer(
-            String transferId) throws Exception {
+            String transferId) {
+
+        validateTransferId(transferId);
 
         TransferState state =
                 transfers.remove(transferId);
 
         if (state == null) {
-            AgentLog.warn(
+            throw new FileOperationException(
                     "Не найдена завершаемая передача файла: "
                             + transferId
             );
-            return;
         }
 
-        state.outputStream.flush();
-        state.outputStream.close();
+        try {
+            state.outputStream.flush();
+            state.outputStream.close();
 
-        AgentLog.success(
-                "Приём файла завершён: "
-                        + state.fileName
-        );
-
-        AgentLog.info(
-                "Получено данных: "
-                        + state.receivedBytes
-                        + " байт"
-        );
-
-        if (state.fileSize >= 0
-                && state.receivedBytes
-                != state.fileSize) {
-
-            AgentLog.warn(
-                    "Размер полученного файла не совпадает с ожидаемым: "
+            AgentLog.success(
+                    "Приём файла завершён: "
                             + state.fileName
-                            + ", ожидалось "
-                            + state.fileSize
-                            + ", получено "
+            );
+
+            AgentLog.info(
+                    "Получено данных: "
                             + state.receivedBytes
+                            + " байт"
+            );
+
+            if (state.fileSize >= 0
+                    && state.receivedBytes
+                    != state.fileSize) {
+
+                AgentLog.warn(
+                        "Размер полученного файла не совпадает с ожидаемым: "
+                                + state.fileName
+                                + ", ожидалось "
+                                + state.fileSize
+                                + ", получено "
+                                + state.receivedBytes
+                );
+            }
+
+            DesktopNotification.show(
+                    "Remote PC",
+                    "Файл получен: "
+                            + state.fileName
+                            + "<br>Папка: Downloads\\RemotePC"
+            );
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось завершить приём файла "
+                            + state.fileName,
+                    e
             );
         }
-
-        DesktopNotification.show(
-                "Remote PC",
-                "Файл получен: "
-                        + state.fileName
-                        + "<br>Папка: Downloads\\RemotePC"
-        );
     }
 
     public void cancelTransfer(
             String transferId) {
+
+        validateTransferId(transferId);
 
         TransferState state =
                 transfers.remove(transferId);
@@ -199,12 +251,22 @@ public class FileTransferManager {
             );
 
         } catch (Exception e) {
-            AgentLog.error(
-                    "Ошибка отмены передачи файла "
-                            + state.fileName
-                            + ": "
-                            + safeMessage(e),
+            throw new FileOperationException(
+                    "Не удалось отменить передачу файла "
+                            + state.fileName,
                     e
+            );
+        }
+    }
+
+    private void validateTransferId(
+            String transferId) {
+
+        if (transferId == null
+                || transferId.isBlank()) {
+
+            throw new FileOperationException(
+                    "Не указан идентификатор передачи файла"
             );
         }
     }
@@ -251,8 +313,7 @@ public class FileTransferManager {
 
         return message == null
                 || message.isBlank()
-                ? exception.getClass()
-                .getSimpleName()
+                ? exception.getClass().getSimpleName()
                 : message;
     }
 }

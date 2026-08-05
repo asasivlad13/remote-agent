@@ -1,5 +1,6 @@
 package com.agent.file.service;
 
+import com.agent.exception.FileOperationException;
 import com.agent.file.FileDecryptService;
 import com.agent.file.listener.FileDownloadProgressListener;
 import com.agent.logging.AgentLog;
@@ -72,8 +73,7 @@ public class FileDownloadManager {
             String downloadUrl,
             String encryptionKey,
             String iv,
-            FileDownloadProgressListener progressListener)
-            throws Exception {
+            FileDownloadProgressListener progressListener) {
 
         String safeFileName =
                 sanitizeFileName(fileName);
@@ -83,133 +83,129 @@ public class FileDownloadManager {
 
         downloads.put(fileId, state);
 
-        Path targetDirectory =
-                createTargetDirectory();
-
-        Path encryptedTempPath =
-                targetDirectory.resolve(
-                        safeFileName + ".enc.tmp"
-                );
-
-        Path targetPath =
-                targetDirectory.resolve(
-                        safeFileName
-                );
-
-        AgentLog.info(
-                "Начато скачивание зашифрованного файла: "
-                        + safeFileName
-                        + ", ID: "
-                        + fileId
-        );
-
-        AgentLog.info(
-                "Адрес скачивания файла: "
-                        + downloadUrl
-        );
-
-        AgentLog.info(
-                "Временный зашифрованный файл: "
-                        + encryptedTempPath
-        );
-
-        AgentLog.info(
-                "Итоговый путь файла: "
-                        + targetPath
-        );
-
-        HttpResponse<InputStream> response =
-                sendDownloadRequest(downloadUrl);
-
-        if (response.statusCode() != 200) {
-            downloads.remove(fileId);
-
-            throw new RuntimeException(
-                    "Ошибка скачивания, HTTP-статус: "
-                            + response.statusCode()
-            );
-        }
-
-        long totalBytes = response.headers()
-                .firstValueAsLong("Content-Length")
-                .orElse(-1);
-
-        long downloadedBytes;
+        Path encryptedTempPath = null;
+        Path targetPath = null;
 
         try {
-            downloadedBytes = downloadEncryptedFile(
+            Path targetDirectory =
+                    createTargetDirectory();
+
+            encryptedTempPath =
+                    targetDirectory.resolve(
+                            safeFileName + ".enc.tmp"
+                    );
+
+            targetPath =
+                    targetDirectory.resolve(
+                            safeFileName
+                    );
+
+            AgentLog.info(
+                    "Начато скачивание зашифрованного файла: "
+                            + safeFileName
+                            + ", ID: "
+                            + fileId
+            );
+
+            HttpResponse<InputStream> response =
+                    sendDownloadRequest(downloadUrl);
+
+            if (response.statusCode() != 200) {
+                throw new FileOperationException(
+                        "Ошибка скачивания файла "
+                                + safeFileName
+                                + ", HTTP-статус: "
+                                + response.statusCode()
+                );
+            }
+
+            long totalBytes = response.headers()
+                    .firstValueAsLong("Content-Length")
+                    .orElse(-1);
+
+            long downloadedBytes =
+                    downloadEncryptedFile(
+                            fileId,
+                            safeFileName,
+                            encryptedTempPath,
+                            response.body(),
+                            totalBytes,
+                            state,
+                            progressListener
+                    );
+
+            if (state.cancelled) {
+                deleteCancelledDownloadFiles(
+                        encryptedTempPath,
+                        targetPath
+                );
+                return;
+            }
+
+            AgentLog.info(
+                    "Расшифровка файла: "
+                            + safeFileName
+            );
+
+            decryptFile(
+                    encryptedTempPath,
+                    targetPath,
+                    encryptionKey,
+                    iv
+            );
+
+            Files.deleteIfExists(
+                    encryptedTempPath
+            );
+
+            notifyFinalProgress(
+                    progressListener,
                     fileId,
                     safeFileName,
-                    encryptedTempPath,
-                    response.body(),
-                    totalBytes,
-                    state,
-                    progressListener
+                    downloadedBytes,
+                    totalBytes
+            );
+
+            AgentLog.success(
+                    "Файл скачан и расшифрован: "
+                            + safeFileName
+            );
+
+            DesktopNotification.show(
+                    "Remote PC",
+                    "Файл получен: "
+                            + safeFileName
+                            + "<br>Папка: Downloads\\RemotePC"
+            );
+
+            if (progressListener != null) {
+                progressListener.onComplete(
+                        fileId,
+                        safeFileName
+                );
+            }
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            throw new FileOperationException(
+                    "Скачивание файла было прервано: "
+                            + safeFileName,
+                    e
+            );
+
+        } catch (FileOperationException e) {
+            throw e;
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось скачать и обработать файл "
+                            + safeFileName,
+                    e
             );
 
         } finally {
             downloads.remove(fileId);
-        }
-
-        if (state.cancelled) {
-            deleteCancelledDownloadFiles(
-                    encryptedTempPath,
-                    targetPath
-            );
-            return;
-        }
-
-        AgentLog.info(
-                "Расшифровка файла: "
-                        + safeFileName
-        );
-
-        decryptFile(
-                encryptedTempPath,
-                targetPath,
-                encryptionKey,
-                iv
-        );
-
-        Files.deleteIfExists(
-                encryptedTempPath
-        );
-
-        notifyFinalProgress(
-                progressListener,
-                fileId,
-                safeFileName,
-                downloadedBytes,
-                totalBytes
-        );
-
-        AgentLog.success(
-                "Файл скачан и расшифрован: "
-                        + safeFileName
-        );
-
-        AgentLog.info(
-                "Файл сохранён: "
-                        + targetPath
-        );
-
-        AgentLog.info(
-                "Размер скачанных зашифрованных данных: "
-                        + formatBytes(downloadedBytes)
-        );
-
-        DesktopNotification.show(
-                "Remote PC",
-                "Файл получен: "
-                        + safeFileName
-                        + "<br>Папка: Downloads\\RemotePC"
-        );
-
-        if (progressListener != null) {
-            progressListener.onComplete(
-                    fileId,
-                    safeFileName
-            );
         }
     }
 
@@ -277,35 +273,57 @@ public class FileDownloadManager {
         );
     }
 
-    private Path createTargetDirectory()
-            throws Exception {
+    private Path createTargetDirectory() {
+        try {
+            Path targetDirectory = Path.of(
+                    System.getProperty("user.home"),
+                    "Downloads",
+                    "RemotePC"
+            );
 
-        Path targetDirectory = Path.of(
-                System.getProperty("user.home"),
-                "Downloads",
-                "RemotePC"
-        );
+            Files.createDirectories(
+                    targetDirectory
+            );
 
-        Files.createDirectories(
-                targetDirectory
-        );
+            return targetDirectory;
 
-        return targetDirectory;
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось создать папку для загрузки файлов",
+                    e
+            );
+        }
     }
 
     private HttpResponse<InputStream> sendDownloadRequest(
-            String downloadUrl) throws Exception {
+            String downloadUrl) {
 
-        HttpRequest request =
-                HttpRequest.newBuilder()
-                        .uri(URI.create(downloadUrl))
-                        .GET()
-                        .build();
+        try {
+            HttpRequest request =
+                    HttpRequest.newBuilder()
+                            .uri(URI.create(downloadUrl))
+                            .GET()
+                            .build();
 
-        return httpClient.send(
-                request,
-                HttpResponse.BodyHandlers.ofInputStream()
-        );
+            return httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofInputStream()
+            );
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            throw new FileOperationException(
+                    "HTTP-запрос скачивания файла был прерван",
+                    e
+            );
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось выполнить HTTP-запрос скачивания файла",
+                    e
+            );
+        }
     }
 
     private long downloadEncryptedFile(
@@ -485,7 +503,7 @@ public class FileDownloadManager {
             Path encryptedTempPath,
             Path targetPath,
             String encryptionKey,
-            String iv) throws Exception {
+            String iv) {
 
         try (InputStream encryptedInputStream =
                      Files.newInputStream(
@@ -501,6 +519,13 @@ public class FileDownloadManager {
                     decryptedOutputStream,
                     encryptionKey,
                     iv
+            );
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось расшифровать скачанный файл: "
+                            + targetPath.getFileName(),
+                    e
             );
         }
     }
@@ -563,15 +588,23 @@ public class FileDownloadManager {
 
     private void deleteCancelledDownloadFiles(
             Path encryptedTempPath,
-            Path targetPath) throws Exception {
+            Path targetPath) {
 
-        Files.deleteIfExists(
-                encryptedTempPath
-        );
+        try {
+            Files.deleteIfExists(
+                    encryptedTempPath
+            );
 
-        Files.deleteIfExists(
-                targetPath
-        );
+            Files.deleteIfExists(
+                    targetPath
+            );
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось удалить файлы отменённой загрузки",
+                    e
+            );
+        }
     }
 
     private String sanitizeFileName(

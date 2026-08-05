@@ -4,6 +4,7 @@ import com.agent.logging.AgentLog;
 import com.agent.websocket.AgentMessageTypes;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.java_websocket.client.WebSocketClient;
+import com.agent.exception.FileOperationException;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -93,18 +94,33 @@ public class RemoteFileDownloadService {
                             + file.getName()
             );
 
-        } catch (Exception e) {
+        } catch (FileOperationException e) {
             AgentLog.error(
-                    "Ошибка отправки удалённого файла "
-                            + path
-                            + ": "
-                            + safeMessage(e)
+                    e.getMessage(),
+                    e
             );
 
             sendError(
                     requestId,
-                    "Ошибка скачивания файла: "
-                            + safeMessage(e)
+                    e.getMessage()
+            );
+
+        } catch (Exception e) {
+            FileOperationException fileException =
+                    new FileOperationException(
+                            "Ошибка отправки удалённого файла: "
+                                    + path,
+                            e
+                    );
+
+            AgentLog.error(
+                    fileException.getMessage(),
+                    fileException
+            );
+
+            sendError(
+                    requestId,
+                    fileException.getMessage()
             );
         }
     }
@@ -113,7 +129,7 @@ public class RemoteFileDownloadService {
         if (path == null
                 || path.isBlank()) {
 
-            throw new IllegalArgumentException(
+            throw new FileOperationException(
                     "Путь к файлу не указан"
             );
         }
@@ -121,21 +137,21 @@ public class RemoteFileDownloadService {
         File file = new File(path);
 
         if (!file.exists()) {
-            throw new IllegalArgumentException(
+            throw new FileOperationException(
                     "Файл не найден: "
                             + path
             );
         }
 
         if (!file.isFile()) {
-            throw new IllegalArgumentException(
+            throw new FileOperationException(
                     "Выбранный путь не является файлом: "
                             + path
             );
         }
 
         if (!file.canRead()) {
-            throw new IllegalArgumentException(
+            throw new FileOperationException(
                     "Нет доступа к файлу: "
                             + path
             );
@@ -176,139 +192,127 @@ public class RemoteFileDownloadService {
     private void sendDownloadStart(
             String requestId,
             File file,
-            String contentType)
-            throws Exception {
+            String contentType) {
 
-        Map<String, Object> message =
-                new HashMap<>();
+        try {
+            Map<String, Object> message =
+                    new HashMap<>();
 
-        message.put(
-                "type",
-                AgentMessageTypes.REMOTE_FILE_DOWNLOAD_START
-        );
-        message.put(
-                "requestId",
-                requestId
-        );
-        message.put(
-                "fileName",
-                file.getName()
-        );
-        message.put(
-                "path",
-                file.getAbsolutePath()
-        );
-        message.put(
-                "size",
-                file.length()
-        );
-        message.put(
-                "contentType",
-                contentType
-        );
+            message.put(
+                    "type",
+                    AgentMessageTypes.REMOTE_FILE_DOWNLOAD_START
+            );
+            message.put("requestId", requestId);
+            message.put("fileName", file.getName());
+            message.put("path", file.getAbsolutePath());
+            message.put("size", file.length());
+            message.put("contentType", contentType);
 
-        send(message);
+            send(message);
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось отправить начало скачивания файла "
+                            + file.getName(),
+                    e
+            );
+        }
     }
 
     private void sendFileChunks(
             String requestId,
-            File file)
-            throws Exception {
+            File file) {
 
-        byte[] buffer =
-                new byte[REMOTE_FILE_CHUNK_BYTES];
+        try {
+            byte[] buffer =
+                    new byte[REMOTE_FILE_CHUNK_BYTES];
 
-        long fileSize =
-                file.length();
+            long fileSize =
+                    file.length();
 
-        long sentBytes = 0;
-        int sequence = 0;
+            long sentBytes = 0;
+            int sequence = 0;
 
-        try (FileInputStream inputStream =
-                     new FileInputStream(file)) {
+            try (FileInputStream inputStream =
+                         new FileInputStream(file)) {
 
-            int read;
+                int read;
 
-            while ((read =
-                    inputStream.read(buffer)) != -1) {
+                while ((read =
+                        inputStream.read(buffer)) != -1) {
 
-                byte[] part =
-                        read == buffer.length
-                                ? buffer
-                                : Arrays.copyOf(
-                                buffer,
-                                read
-                        );
+                    byte[] part =
+                            read == buffer.length
+                                    ? buffer
+                                    : Arrays.copyOf(
+                                    buffer,
+                                    read
+                            );
 
-                sentBytes += read;
+                    sentBytes += read;
 
-                Map<String, Object> message =
-                        new HashMap<>();
+                    Map<String, Object> message =
+                            new HashMap<>();
 
-                message.put(
-                        "type",
-                        AgentMessageTypes.REMOTE_FILE_DOWNLOAD_CHUNK
-                );
-                message.put(
-                        "requestId",
-                        requestId
-                );
-                message.put(
-                        "seq",
-                        sequence++
-                );
-                message.put(
-                        "chunk",
-                        Base64.getEncoder()
-                                .encodeToString(part)
-                );
-                message.put(
-                        "sentBytes",
-                        sentBytes
-                );
-                message.put(
-                        "totalBytes",
-                        fileSize
-                );
-                message.put(
-                        "percent",
-                        calculatePercent(
-                                sentBytes,
-                                fileSize
-                        )
-                );
+                    message.put(
+                            "type",
+                            AgentMessageTypes.REMOTE_FILE_DOWNLOAD_CHUNK
+                    );
+                    message.put("requestId", requestId);
+                    message.put("seq", sequence++);
+                    message.put(
+                            "chunk",
+                            Base64.getEncoder()
+                                    .encodeToString(part)
+                    );
+                    message.put("sentBytes", sentBytes);
+                    message.put("totalBytes", fileSize);
+                    message.put(
+                            "percent",
+                            calculatePercent(
+                                    sentBytes,
+                                    fileSize
+                            )
+                    );
 
-                send(message);
+                    send(message);
+                }
             }
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось отправить содержимое файла "
+                            + file.getName(),
+                    e
+            );
         }
     }
 
     private void sendDownloadComplete(
             String requestId,
-            File file)
-            throws Exception {
+            File file) {
 
-        Map<String, Object> message =
-                new HashMap<>();
+        try {
+            Map<String, Object> message =
+                    new HashMap<>();
 
-        message.put(
-                "type",
-                AgentMessageTypes.REMOTE_FILE_DOWNLOAD_COMPLETE
-        );
-        message.put(
-                "requestId",
-                requestId
-        );
-        message.put(
-                "fileName",
-                file.getName()
-        );
-        message.put(
-                "size",
-                file.length()
-        );
+            message.put(
+                    "type",
+                    AgentMessageTypes.REMOTE_FILE_DOWNLOAD_COMPLETE
+            );
+            message.put("requestId", requestId);
+            message.put("fileName", file.getName());
+            message.put("size", file.length());
 
-        send(message);
+            send(message);
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось отправить завершение скачивания файла "
+                            + file.getName(),
+                    e
+            );
+        }
     }
 
     private void sendError(
