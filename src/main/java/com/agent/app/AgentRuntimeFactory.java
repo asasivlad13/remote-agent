@@ -6,6 +6,7 @@ import com.agent.control.service.FileProgressSender;
 import com.agent.control.service.KeyboardControlService;
 import com.agent.control.service.MouseControlService;
 import com.agent.control.service.PowerControlService;
+import com.agent.exception.AgentInitializationException;
 import com.agent.file.service.FileDownloadManager;
 import com.agent.file.service.FileProgressService;
 import com.agent.file.service.FileTransferManager;
@@ -48,109 +49,124 @@ public class AgentRuntimeFactory {
     }
 
     public AgentRuntimeContext create(
-            WebSocketClient client) throws Exception {
+            WebSocketClient client) {
 
-        AgentLog.info(
-                "Начата инициализация рабочего окружения агента"
-        );
+        try {
+            AgentLog.info(
+                    "Начата инициализация рабочего окружения агента"
+            );
 
-        Robot robot = new Robot();
-        ScreenInfo screenInfo = ScreenInfo.detect();
+            Robot robot = new Robot();
+            ScreenInfo screenInfo =
+                    ScreenInfo.detect();
 
-        AgentLog.success(
-                "Сервис управления вводом инициализирован"
-        );
+            AgentLog.success(
+                    "Сервис управления вводом инициализирован"
+            );
 
-        AgentLog.info(
-                "Параметры экрана определены: " + screenInfo
-        );
+            AgentLog.info(
+                    "Параметры экрана определены: "
+                            + screenInfo
+            );
 
-        MouseControlService mouseControlService =
-                new MouseControlService(
-                        robot,
-                        screenInfo
-                );
+            MouseControlService mouseControlService =
+                    new MouseControlService(
+                            robot,
+                            screenInfo
+                    );
 
-        KeyboardControlService keyboardControlService =
-                new KeyboardControlService(robot);
+            KeyboardControlService keyboardControlService =
+                    new KeyboardControlService(robot);
 
-        PowerControlService powerControlService =
-                new PowerControlService(videoStreamService);
+            PowerControlService powerControlService =
+                    new PowerControlService(
+                            videoStreamService
+                    );
 
-        FileDownloadManager fileDownloadManager =
-                new FileDownloadManager(0);
+            FileDownloadManager fileDownloadManager =
+                    new FileDownloadManager(0);
 
-        FileTransferManager fileTransferManager =
-                new FileTransferManager();
+            FileTransferManager fileTransferManager =
+                    new FileTransferManager();
 
-        FileProgressService fileProgressService =
-                new FileProgressService(client);
+            FileProgressService fileProgressService =
+                    new FileProgressService(client);
 
-        FileProgressSender progressSender =
-                createFileProgressSender(
-                        fileProgressService
-                );
+            FileProgressSender progressSender =
+                    createFileProgressSender(
+                            fileProgressService
+                    );
 
-        FileCommandService fileCommandService =
-                new FileCommandService(
-                        fileTransferManager,
-                        fileDownloadManager,
-                        progressSender
-                );
+            FileCommandService fileCommandService =
+                    new FileCommandService(
+                            fileTransferManager,
+                            fileDownloadManager,
+                            progressSender
+                    );
 
-        RemoteFileBrowserService remoteFileBrowserService =
-                new RemoteFileBrowserService(client);
+            RemoteFileBrowserService remoteFileBrowserService =
+                    new RemoteFileBrowserService(client);
 
-        VirtualGamepadService virtualGamepadService =
-                new VirtualGamepadService();
+            VirtualGamepadService virtualGamepadService =
+                    new VirtualGamepadService();
 
-        CommandDispatcher commandDispatcher =
-                new CommandDispatcher(
-                        mouseControlService,
-                        keyboardControlService,
-                        powerControlService,
-                        fileCommandService,
-                        virtualGamepadService
-                );
+            CommandDispatcher commandDispatcher =
+                    new CommandDispatcher(
+                            mouseControlService,
+                            keyboardControlService,
+                            powerControlService,
+                            fileCommandService,
+                            virtualGamepadService
+                    );
 
-        NotificationService notificationService =
-                new NotificationService();
+            NotificationService notificationService =
+                    new NotificationService();
 
-        AgentMessageHandler messageHandler =
-                new AgentMessageHandler(
-                        commandDispatcher,
-                        remoteFileBrowserService,
-                        notificationService
-                );
+            AgentMessageHandler messageHandler =
+                    new AgentMessageHandler(
+                            commandDispatcher,
+                            remoteFileBrowserService,
+                            notificationService
+                    );
 
-        AgentRegistrationService registrationService =
-                new AgentRegistrationService(client);
+            AgentRegistrationService registrationService =
+                    new AgentRegistrationService(client);
 
-        registrationService.sendRegistration(
-                pcName,
-                macAddress,
-                token,
-                webrtcUrl,
-                streamName,
-                screenInfo
-        );
+            registrationService.sendRegistration(
+                    pcName,
+                    macAddress,
+                    token,
+                    webrtcUrl,
+                    streamName,
+                    screenInfo
+            );
 
-        HeartbeatService heartbeatService =
-                new HeartbeatService(client);
+            HeartbeatService heartbeatService =
+                    new HeartbeatService(client);
 
-        heartbeatService.start();
+            heartbeatService.start();
 
-        AgentLog.success(
-                "Рабочее окружение агента собрано"
-        );
+            AgentLog.success(
+                    "Рабочее окружение агента собрано"
+            );
 
-        return new AgentRuntimeContext(
-                screenInfo,
-                messageHandler,
-                heartbeatService,
-                virtualGamepadService,
-                videoStreamService
-        );
+            return new AgentRuntimeContext(
+                    screenInfo,
+                    messageHandler,
+                    heartbeatService,
+                    virtualGamepadService,
+                    videoStreamService
+            );
+
+        } catch (AgentInitializationException e) {
+            throw e;
+
+        } catch (Exception e) {
+            throw new AgentInitializationException(
+                    "Не удалось инициализировать рабочее окружение агента",
+                    e
+            );
+        }
     }
 
     private FileProgressSender createFileProgressSender(

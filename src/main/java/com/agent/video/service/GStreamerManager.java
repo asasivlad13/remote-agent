@@ -4,6 +4,7 @@ import com.agent.exception.VideoStreamException;
 import com.agent.process.GStreamerProcessManager;
 import com.agent.video.GStreamerPipelineBuilder;
 
+import java.io.IOException;
 import java.util.List;
 
 public class GStreamerManager {
@@ -87,27 +88,24 @@ public class GStreamerManager {
     }
 
     public void start() {
-        try {
-            List<String> command =
-                    pipelineBuilder.buildWebRtcPipeline(
-                            gstLaunchPath,
-                            webrtcPort,
-                            streamName,
-                            width,
-                            height,
-                            fps
-                    );
+        List<String> command =
+                pipelineBuilder.buildWebRtcPipeline(
+                        gstLaunchPath,
+                        webrtcPort,
+                        streamName,
+                        width,
+                        height,
+                        fps
+                );
 
+        try {
             processManager.start(
                     command,
                     gstLaunchPath,
                     streamName
             );
 
-        } catch (VideoStreamException e) {
-            throw e;
-
-        } catch (Exception e) {
+        } catch (IOException e) {
             throw new VideoStreamException(
                     "Не удалось запустить GStreamer для потока "
                             + streamName,
@@ -117,30 +115,10 @@ public class GStreamerManager {
     }
 
     public void stop() {
-        try {
-            processManager.stop();
-
-        } catch (VideoStreamException e) {
-            throw e;
-
-        } catch (Exception e) {
-            throw new VideoStreamException(
-                    "Не удалось остановить GStreamer для потока "
-                            + streamName,
-                    e
-            );
-        }
+        processManager.stop();
     }
 
     public boolean isRunning() {
-        try {
-            return processManager.isRunning();
-
-        } catch (Exception e) {
-            throw new VideoStreamException(
-                    "Не удалось определить состояние GStreamer",
-                    e
-            );
-        }
+        return processManager.isRunning();
     }
 }

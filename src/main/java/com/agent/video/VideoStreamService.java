@@ -1,6 +1,5 @@
 package com.agent.video;
 
-import com.agent.exception.VideoStreamException;
 import com.agent.logging.AgentLog;
 import com.agent.video.service.GStreamerManager;
 
@@ -21,69 +20,36 @@ public class VideoStreamService {
     }
 
     public synchronized void start() {
-        try {
-            if (gstreamerManager.isRunning()) {
-                AgentLog.info(
-                        "Видеопоток уже запущен"
-                );
-                return;
-            }
-
-            gstreamerManager.start();
-
-            AgentLog.success(
-                    "Видеопоток запущен"
+        if (gstreamerManager.isRunning()) {
+            AgentLog.info(
+                    "Видеопоток уже запущен"
             );
-
-        } catch (VideoStreamException e) {
-            throw e;
-
-        } catch (Exception e) {
-            throw new VideoStreamException(
-                    "Не удалось запустить видеопоток",
-                    e
-            );
+            return;
         }
+
+        gstreamerManager.start();
+
+        AgentLog.success(
+                "Видеопоток запущен"
+        );
     }
 
     public synchronized void stop() {
-        try {
-            if (!gstreamerManager.isRunning()) {
-                AgentLog.info(
-                        "Видеопоток уже остановлен"
-                );
-                return;
-            }
-
-            gstreamerManager.stop();
-
-            AgentLog.success(
-                    "Видеопоток остановлен"
+        if (!gstreamerManager.isRunning()) {
+            AgentLog.info(
+                    "Видеопоток уже остановлен"
             );
-
-        } catch (VideoStreamException e) {
-            throw e;
-
-        } catch (Exception e) {
-            throw new VideoStreamException(
-                    "Не удалось остановить видеопоток",
-                    e
-            );
+            return;
         }
+
+        gstreamerManager.stop();
+
+        AgentLog.success(
+                "Видеопоток остановлен"
+        );
     }
 
     public synchronized boolean isRunning() {
-        try {
-            return gstreamerManager.isRunning();
-
-        } catch (VideoStreamException e) {
-            throw e;
-
-        } catch (Exception e) {
-            throw new VideoStreamException(
-                    "Не удалось получить состояние видеопотока",
-                    e
-            );
-        }
+        return gstreamerManager.isRunning();
     }
 }

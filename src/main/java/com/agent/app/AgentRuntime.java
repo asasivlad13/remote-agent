@@ -1,5 +1,6 @@
 package com.agent.app;
 
+import com.agent.exception.VideoStreamException;
 import com.agent.logging.AgentLog;
 import com.agent.network.client.AgentWebSocketClient;
 import com.agent.video.VideoStreamService;
@@ -28,32 +29,43 @@ public class AgentRuntime {
         this.videoStreamService = videoStreamService;
     }
 
-    public void start() throws Exception {
+    public void start() {
         registerShutdownHook();
         startVideoIfEnabled();
 
         webSocketClient.connect();
 
-        AgentLog.success("Агент успешно запущен");
+        AgentLog.success(
+                "Агент успешно запущен"
+        );
         AgentLog.separator();
     }
 
     public void shutdown() {
-        if (!shutdownStarted.compareAndSet(false, true)) {
+        if (!shutdownStarted.compareAndSet(
+                false,
+                true
+        )) {
             return;
         }
 
-        AgentLog.info("Завершение работы агента");
+        AgentLog.info(
+                "Завершение работы агента"
+        );
 
         closeWebSocket();
         stopVideo();
 
-        AgentLog.success("Работа агента завершена");
+        AgentLog.success(
+                "Работа агента завершена"
+        );
     }
 
-    private void startVideoIfEnabled() throws Exception {
+    private void startVideoIfEnabled() {
         if (videoStreamService == null) {
-            AgentLog.info("Видеотрансляция отключена конфигурацией");
+            AgentLog.info(
+                    "Видеотрансляция отключена конфигурацией"
+            );
             return;
         }
 
@@ -72,7 +84,10 @@ public class AgentRuntime {
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            AgentLog.warn("Закрытие WebSocket было прервано");
+
+            AgentLog.warn(
+                    "Закрытие WebSocket было прервано"
+            );
 
         } catch (Exception e) {
             AgentLog.error(
@@ -87,10 +102,11 @@ public class AgentRuntime {
         try {
             if (videoStreamService != null
                     && videoStreamService.isRunning()) {
+
                 videoStreamService.stop();
             }
 
-        } catch (Exception e) {
+        } catch (VideoStreamException e) {
             AgentLog.error(
                     "Ошибка остановки видеопотока: "
                             + safeMessage(e),
@@ -108,10 +124,14 @@ public class AgentRuntime {
         );
     }
 
-    private String safeMessage(Exception exception) {
-        String message = exception.getMessage();
+    private String safeMessage(
+            Exception exception) {
 
-        return message == null || message.isBlank()
+        String message =
+                exception.getMessage();
+
+        return message == null
+                || message.isBlank()
                 ? exception.getClass().getSimpleName()
                 : message;
     }

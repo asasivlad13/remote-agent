@@ -2,9 +2,11 @@ package com.agent.auth.service;
 
 import com.agent.config.AgentConfig;
 import com.agent.exception.AgentAuthenticationException;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -81,31 +83,31 @@ public class AuthClient {
                     e
             );
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             throw new AgentAuthenticationException(
-                    "Не удалось выполнить авторизацию агента",
+                    "Не удалось подключиться к серверу авторизации",
                     e
             );
         }
     }
 
     private String createRequestBody() {
+        Map<String, String> body = new HashMap<>();
+
+        body.put(
+                "username",
+                config.getUsername()
+        );
+
+        body.put(
+                "password",
+                config.getPassword()
+        );
+
         try {
-            Map<String, String> body = new HashMap<>();
-
-            body.put(
-                    "username",
-                    config.getUsername()
-            );
-
-            body.put(
-                    "password",
-                    config.getPassword()
-            );
-
             return mapper.writeValueAsString(body);
 
-        } catch (Exception e) {
+        } catch (JsonProcessingException e) {
             throw new AgentAuthenticationException(
                     "Не удалось сформировать запрос авторизации",
                     e
@@ -129,7 +131,7 @@ public class AuthClient {
                     )
                     .build();
 
-        } catch (Exception e) {
+        } catch (IllegalArgumentException e) {
             throw new AgentAuthenticationException(
                     "Некорректный адрес сервера авторизации: "
                             + config.getAuthUrl(),
@@ -177,7 +179,7 @@ public class AuthClient {
         } catch (AgentAuthenticationException e) {
             throw e;
 
-        } catch (Exception e) {
+        } catch (JsonProcessingException e) {
             throw new AgentAuthenticationException(
                     "Не удалось прочитать ответ сервера авторизации",
                     e

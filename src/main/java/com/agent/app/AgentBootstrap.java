@@ -10,7 +10,7 @@ import com.agent.video.service.GStreamerManager;
 
 public class AgentBootstrap {
 
-    public void start() throws Exception {
+    public void start() {
         printHeader();
 
         AgentConfig config = AgentConfig.load();
@@ -49,8 +49,8 @@ public class AgentBootstrap {
         return macAddress;
     }
 
-    private String authenticate(AgentConfig config)
-            throws Exception {
+    private String authenticate(
+            AgentConfig config) {
 
         String token =
                 new AuthClient(config).getToken();
@@ -120,7 +120,9 @@ public class AgentBootstrap {
         AgentLog.separator();
     }
 
-    private void printConfig(AgentConfig config) {
+    private void printConfig(
+            AgentConfig config) {
+
         AgentLog.success(
                 "Конфигурация загружена"
         );
