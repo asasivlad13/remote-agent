@@ -6,8 +6,10 @@ import javax.crypto.Cipher;
 import javax.crypto.CipherInputStream;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.security.GeneralSecurityException;
 import java.util.Base64;
 
 public class FileDecryptService {
@@ -93,13 +95,19 @@ public class FileDecryptService {
 
         } catch (IllegalArgumentException e) {
             throw new FileOperationException(
-                    "Ключ или вектор инициализации имеют некорректный Base64-формат",
+                    "Ключ или вектор инициализации имеют некорректный формат",
                     e
             );
 
-        } catch (Exception e) {
+        } catch (GeneralSecurityException e) {
             throw new FileOperationException(
-                    "Не удалось расшифровать файл",
+                    "Ошибка настройки алгоритма расшифровки файла",
+                    e
+            );
+
+        } catch (IOException e) {
+            throw new FileOperationException(
+                    "Ошибка чтения или записи при расшифровке файла",
                     e
             );
         }

@@ -1,11 +1,14 @@
 package com.agent.file.service;
 
+import com.agent.exception.FileOperationException;
 import com.agent.file.model.RemoteFileListResult;
 import com.agent.logging.AgentLog;
 import com.agent.websocket.AgentMessageTypes;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.exceptions.WebsocketNotConnectedException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -106,18 +109,25 @@ public class RemoteFileBrowserService {
                             + " символов"
             );
 
-        } catch (Exception e) {
-            AgentLog.error(
-                    "Ошибка чтения удалённой папки "
-                            + path
-                            + ": "
-                            + safeMessage(e)
+        } catch (FileOperationException e) {
+            handleListError(
+                    requestId,
+                    path,
+                    e
             );
 
-            sendRemoteFileError(
+        } catch (JsonProcessingException e) {
+            handleListError(
                     requestId,
-                    "Ошибка чтения папки: "
-                            + safeMessage(e)
+                    path,
+                    e
+            );
+
+        } catch (WebsocketNotConnectedException e) {
+            handleListError(
+                    requestId,
+                    path,
+                    e
             );
         }
     }
@@ -145,6 +155,26 @@ public class RemoteFileBrowserService {
         downloadService.download(
                 requestId,
                 path
+        );
+    }
+
+    private void handleListError(
+            String requestId,
+            String path,
+            Exception exception) {
+
+        AgentLog.error(
+                "Ошибка чтения удалённой папки "
+                        + path
+                        + ": "
+                        + safeMessage(exception),
+                exception
+        );
+
+        sendRemoteFileError(
+                requestId,
+                "Ошибка чтения папки: "
+                        + safeMessage(exception)
         );
     }
 
@@ -191,9 +221,16 @@ public class RemoteFileBrowserService {
                     )
             );
 
-        } catch (Exception e) {
+        } catch (JsonProcessingException e) {
             AgentLog.error(
-                    "Не удалось отправить ошибку удалённого файлового доступа: "
+                    "Не удалось сформировать сообщение об ошибке удалённого файлового доступа: "
+                            + safeMessage(e),
+                    e
+            );
+
+        } catch (WebsocketNotConnectedException e) {
+            AgentLog.error(
+                    "WebSocket закрыт, ошибка удалённого файлового доступа не отправлена: "
                             + safeMessage(e),
                     e
             );
@@ -208,8 +245,7 @@ public class RemoteFileBrowserService {
 
         return message == null
                 || message.isBlank()
-                ? exception.getClass()
-                .getSimpleName()
+                ? exception.getClass().getSimpleName()
                 : message;
     }
 }

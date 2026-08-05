@@ -3,8 +3,10 @@ package com.agent.file.service;
 import com.agent.exception.AgentProtocolException;
 import com.agent.logging.AgentLog;
 import com.agent.websocket.AgentMessageTypes;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.exceptions.WebsocketNotConnectedException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -130,16 +132,27 @@ public class FileProgressService {
     private void send(
             Map<String, Object> message) {
 
+        if (!client.isOpen()) {
+            throw new AgentProtocolException(
+                    "WebSocket-соединение закрыто, файловое сообщение не отправлено"
+            );
+        }
+
         try {
-            client.send(
-                    mapper.writeValueAsString(
-                            message
-                    )
+            String json =
+                    mapper.writeValueAsString(message);
+
+            client.send(json);
+
+        } catch (JsonProcessingException e) {
+            throw new AgentProtocolException(
+                    "Не удалось преобразовать файловое сообщение в JSON",
+                    e
             );
 
-        } catch (Exception e) {
+        } catch (WebsocketNotConnectedException e) {
             throw new AgentProtocolException(
-                    "Не удалось сформировать или отправить файловое сообщение",
+                    "WebSocket-соединение было закрыто во время отправки файлового сообщения",
                     e
             );
         }

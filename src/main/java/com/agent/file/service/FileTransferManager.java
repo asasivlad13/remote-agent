@@ -7,6 +7,7 @@ import com.agent.ui.service.DesktopNotification;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.nio.file.Paths;
 import java.util.Base64;
 import java.util.Map;
@@ -35,34 +36,34 @@ public class FileTransferManager {
         String safeFileName =
                 sanitizeFileName(fileName);
 
-        try {
-            File targetDirectory =
-                    Paths.get(
-                            System.getProperty("user.home"),
-                            AgentConstants.DOWNLOADS_DIRECTORY,
-                            AgentConstants.REMOTE_PC_DIRECTORY
-                    ).toFile();
+        File targetDirectory =
+                Paths.get(
+                        System.getProperty("user.home"),
+                        AgentConstants.DOWNLOADS_DIRECTORY,
+                        AgentConstants.REMOTE_PC_DIRECTORY
+                ).toFile();
 
-            if (!targetDirectory.exists()
-                    && !targetDirectory.mkdirs()) {
+        if (!targetDirectory.exists()
+                && !targetDirectory.mkdirs()) {
 
-                throw new FileOperationException(
-                        "Не удалось создать папку для приёма файлов: "
-                                + targetDirectory.getAbsolutePath()
+            throw new FileOperationException(
+                    "Не удалось создать папку для приёма файлов: "
+                            + targetDirectory.getAbsolutePath()
+            );
+        }
+
+        File targetFile =
+                new File(
+                        targetDirectory,
+                        safeFileName
                 );
-            }
 
-            File targetFile =
-                    new File(
-                            targetDirectory,
-                            safeFileName
-                    );
+        TransferState previousState =
+                transfers.remove(transferId);
 
-            TransferState previousState =
-                    transfers.remove(transferId);
+        closeTransferQuietly(previousState);
 
-            closeTransferQuietly(previousState);
-
+        try {
             TransferState state =
                     new TransferState();
 
@@ -94,10 +95,7 @@ public class FileTransferManager {
                             + targetFile.getAbsolutePath()
             );
 
-        } catch (FileOperationException e) {
-            throw e;
-
-        } catch (Exception e) {
+        } catch (IOException e) {
             throw new FileOperationException(
                     "Не удалось начать приём файла "
                             + safeFileName,
@@ -156,7 +154,7 @@ public class FileTransferManager {
                     e
             );
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             throw new FileOperationException(
                     "Не удалось записать часть файла "
                             + state.fileName,
@@ -184,48 +182,48 @@ public class FileTransferManager {
             state.outputStream.flush();
             state.outputStream.close();
 
-            AgentLog.success(
-                    "Приём файла завершён: "
-                            + state.fileName
-            );
-
-            AgentLog.info(
-                    "Получено данных: "
-                            + state.receivedBytes
-                            + " байт"
-            );
-
-            if (state.fileSize >= 0
-                    && state.receivedBytes
-                    != state.fileSize) {
-
-                AgentLog.warn(
-                        "Размер полученного файла не совпадает с ожидаемым: "
-                                + state.fileName
-                                + ", ожидалось "
-                                + state.fileSize
-                                + ", получено "
-                                + state.receivedBytes
-                );
-            }
-
-            DesktopNotification.show(
-                    AgentConstants.APPLICATION_NAME,
-                    "Файл получен: "
-                            + state.fileName
-                            + "<br>Папка: "
-                            + AgentConstants.DOWNLOADS_DIRECTORY
-                            + "\\"
-                            + AgentConstants.REMOTE_PC_DIRECTORY
-            );
-
-        } catch (Exception e) {
+        } catch (IOException e) {
             throw new FileOperationException(
                     "Не удалось завершить приём файла "
                             + state.fileName,
                     e
             );
         }
+
+        AgentLog.success(
+                "Приём файла завершён: "
+                        + state.fileName
+        );
+
+        AgentLog.info(
+                "Получено данных: "
+                        + state.receivedBytes
+                        + " байт"
+        );
+
+        if (state.fileSize >= 0
+                && state.receivedBytes
+                != state.fileSize) {
+
+            AgentLog.warn(
+                    "Размер полученного файла не совпадает с ожидаемым: "
+                            + state.fileName
+                            + ", ожидалось "
+                            + state.fileSize
+                            + ", получено "
+                            + state.receivedBytes
+            );
+        }
+
+        DesktopNotification.show(
+                AgentConstants.APPLICATION_NAME,
+                "Файл получен: "
+                        + state.fileName
+                        + "<br>Папка: "
+                        + AgentConstants.DOWNLOADS_DIRECTORY
+                        + "\\"
+                        + AgentConstants.REMOTE_PC_DIRECTORY
+        );
     }
 
     public void cancelTransfer(
@@ -254,7 +252,7 @@ public class FileTransferManager {
                             + state.fileName
             );
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             throw new FileOperationException(
                     "Не удалось отменить передачу файла "
                             + state.fileName,
@@ -286,7 +284,7 @@ public class FileTransferManager {
         try {
             state.outputStream.close();
 
-        } catch (Exception e) {
+        } catch (IOException e) {
             AgentLog.warn(
                     "Не удалось закрыть предыдущую передачу файла: "
                             + safeMessage(e)
