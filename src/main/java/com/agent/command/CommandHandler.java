@@ -6,5 +6,5 @@ public interface CommandHandler {
 
     String getAction();
 
-    void handle(JsonNode command) throws Exception;
+    void handle(JsonNode command);
 }

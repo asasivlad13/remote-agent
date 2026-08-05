@@ -20,7 +20,7 @@ public class FileStartHandler implements CommandHandler {
     }
 
     @Override
-    public void handle(JsonNode command) throws Exception {
+    public void handle(JsonNode command) {
         fileCommandService.handleFileStart(command);
     }
 }

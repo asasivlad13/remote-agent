@@ -1,5 +1,6 @@
 package com.agent.file.service;
 
+import com.agent.config.AgentConstants;
 import com.agent.exception.FileOperationException;
 import com.agent.logging.AgentLog;
 import com.agent.ui.service.DesktopNotification;
@@ -38,8 +39,8 @@ public class FileTransferManager {
             File targetDirectory =
                     Paths.get(
                             System.getProperty("user.home"),
-                            "Downloads",
-                            "RemotePC"
+                            AgentConstants.DOWNLOADS_DIRECTORY,
+                            AgentConstants.REMOTE_PC_DIRECTORY
                     ).toFile();
 
             if (!targetDirectory.exists()
@@ -209,10 +210,13 @@ public class FileTransferManager {
             }
 
             DesktopNotification.show(
-                    "Remote PC",
+                    AgentConstants.APPLICATION_NAME,
                     "Файл получен: "
                             + state.fileName
-                            + "<br>Папка: Downloads\\RemotePC"
+                            + "<br>Папка: "
+                            + AgentConstants.DOWNLOADS_DIRECTORY
+                            + "\\"
+                            + AgentConstants.REMOTE_PC_DIRECTORY
             );
 
         } catch (Exception e) {

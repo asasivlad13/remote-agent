@@ -2,6 +2,7 @@ package com.agent.command.handler;
 
 import com.agent.command.CommandHandler;
 import com.agent.control.service.KeyboardControlService;
+import com.agent.exception.AgentProtocolException;
 import com.fasterxml.jackson.databind.JsonNode;
 
 public class KeyPressHandler implements CommandHandler {
@@ -12,6 +13,7 @@ public class KeyPressHandler implements CommandHandler {
 
     public KeyPressHandler(
             KeyboardControlService keyboardControlService) {
+
         this.keyboardControlService =
                 keyboardControlService;
     }
@@ -22,8 +24,17 @@ public class KeyPressHandler implements CommandHandler {
     }
 
     @Override
-    public void handle(JsonNode command)
-            throws InterruptedException {
-        keyboardControlService.press(command);
+    public void handle(JsonNode command) {
+        try {
+            keyboardControlService.press(command);
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            throw new AgentProtocolException(
+                    "Выполнение команды KEY_PRESS было прервано",
+                    e
+            );
+        }
     }
 }

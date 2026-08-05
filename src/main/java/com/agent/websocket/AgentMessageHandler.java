@@ -177,7 +177,7 @@ public class AgentMessageHandler {
     }
 
     private void handleCommand(
-            JsonNode json) throws Exception {
+            JsonNode json) {
 
         String action = getRequiredText(
                 json,

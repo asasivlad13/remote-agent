@@ -1,5 +1,6 @@
 package com.agent.file.service;
 
+import com.agent.config.AgentConstants;
 import com.agent.exception.FileOperationException;
 import com.agent.file.FileDecryptService;
 import com.agent.file.listener.FileDownloadProgressListener;
@@ -19,14 +20,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class FileDownloadManager {
 
-    private static final int DOWNLOAD_BUFFER_SIZE =
-            64 * 1024;
-
-    private static final long PAUSE_CHECK_DELAY_MS =
-            300L;
+    private static final int DOWNLOAD_BUFFER_SIZE = 64 * 1024;
+    private static final long PAUSE_CHECK_DELAY_MS = 300L;
+    private static final long SPEED_WINDOW_MS = 1_000L;
 
     private static class DownloadState {
-
         private volatile boolean paused;
         private volatile boolean cancelled;
     }
@@ -34,16 +32,13 @@ public class FileDownloadManager {
     private final HttpClient httpClient;
     private final Map<String, DownloadState> downloads;
     private final FileDecryptService fileDecryptService;
-
     private final long speedLimitBytesPerSecond;
 
     public FileDownloadManager() {
         this(0);
     }
 
-    public FileDownloadManager(
-            long speedLimitBytesPerSecond) {
-
+    public FileDownloadManager(long speedLimitBytesPerSecond) {
         this(
                 speedLimitBytesPerSecond,
                 HttpClient.newHttpClient(),
@@ -56,15 +51,10 @@ public class FileDownloadManager {
             HttpClient httpClient,
             FileDecryptService fileDecryptService) {
 
-        this.speedLimitBytesPerSecond =
-                speedLimitBytesPerSecond;
-
+        this.speedLimitBytesPerSecond = speedLimitBytesPerSecond;
         this.httpClient = httpClient;
-        this.fileDecryptService =
-                fileDecryptService;
-
-        this.downloads =
-                new ConcurrentHashMap<>();
+        this.fileDecryptService = fileDecryptService;
+        this.downloads = new ConcurrentHashMap<>();
     }
 
     public void downloadFile(
@@ -75,30 +65,17 @@ public class FileDownloadManager {
             String iv,
             FileDownloadProgressListener progressListener) {
 
-        String safeFileName =
-                sanitizeFileName(fileName);
-
-        DownloadState state =
-                new DownloadState();
+        String safeFileName = sanitizeFileName(fileName);
+        DownloadState state = new DownloadState();
 
         downloads.put(fileId, state);
 
-        Path encryptedTempPath = null;
-        Path targetPath = null;
-
         try {
-            Path targetDirectory =
-                    createTargetDirectory();
-
-            encryptedTempPath =
-                    targetDirectory.resolve(
-                            safeFileName + ".enc.tmp"
-                    );
-
-            targetPath =
-                    targetDirectory.resolve(
-                            safeFileName
-                    );
+            Path targetDirectory = createTargetDirectory();
+            Path encryptedTempPath =
+                    targetDirectory.resolve(safeFileName + ".enc.tmp");
+            Path targetPath =
+                    targetDirectory.resolve(safeFileName);
 
             AgentLog.info(
                     "Начато скачивание зашифрованного файла: "
@@ -123,16 +100,15 @@ public class FileDownloadManager {
                     .firstValueAsLong("Content-Length")
                     .orElse(-1);
 
-            long downloadedBytes =
-                    downloadEncryptedFile(
-                            fileId,
-                            safeFileName,
-                            encryptedTempPath,
-                            response.body(),
-                            totalBytes,
-                            state,
-                            progressListener
-                    );
+            long downloadedBytes = downloadEncryptedFile(
+                    fileId,
+                    safeFileName,
+                    encryptedTempPath,
+                    response.body(),
+                    totalBytes,
+                    state,
+                    progressListener
+            );
 
             if (state.cancelled) {
                 deleteCancelledDownloadFiles(
@@ -143,8 +119,7 @@ public class FileDownloadManager {
             }
 
             AgentLog.info(
-                    "Расшифровка файла: "
-                            + safeFileName
+                    "Расшифровка файла: " + safeFileName
             );
 
             decryptFile(
@@ -154,16 +129,15 @@ public class FileDownloadManager {
                     iv
             );
 
-            Files.deleteIfExists(
-                    encryptedTempPath
-            );
+            Files.deleteIfExists(encryptedTempPath);
 
-            notifyFinalProgress(
+            notifyProgress(
                     progressListener,
                     fileId,
                     safeFileName,
                     downloadedBytes,
-                    totalBytes
+                    totalBytes,
+                    100
             );
 
             AgentLog.success(
@@ -171,11 +145,18 @@ public class FileDownloadManager {
                             + safeFileName
             );
 
+            AgentLog.info(
+                    "Файл сохранён: " + targetPath
+            );
+
             DesktopNotification.show(
-                    "Remote PC",
+                    AgentConstants.APPLICATION_NAME,
                     "Файл получен: "
                             + safeFileName
-                            + "<br>Папка: Downloads\\RemotePC"
+                            + "<br>Папка: "
+                            + AgentConstants.DOWNLOADS_DIRECTORY
+                            + "\\"
+                            + AgentConstants.REMOTE_PC_DIRECTORY
             );
 
             if (progressListener != null) {
@@ -184,15 +165,6 @@ public class FileDownloadManager {
                         safeFileName
                 );
             }
-
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-
-            throw new FileOperationException(
-                    "Скачивание файла было прервано: "
-                            + safeFileName,
-                    e
-            );
 
         } catch (FileOperationException e) {
             throw e;
@@ -210,8 +182,7 @@ public class FileDownloadManager {
     }
 
     public void pauseDownload(String fileId) {
-        DownloadState state =
-                downloads.get(fileId);
+        DownloadState state = downloads.get(fileId);
 
         if (state == null) {
             AgentLog.warn(
@@ -231,8 +202,7 @@ public class FileDownloadManager {
     }
 
     public void resumeDownload(String fileId) {
-        DownloadState state =
-                downloads.get(fileId);
+        DownloadState state = downloads.get(fileId);
 
         if (state == null) {
             AgentLog.warn(
@@ -252,8 +222,7 @@ public class FileDownloadManager {
     }
 
     public void cancelDownload(String fileId) {
-        DownloadState state =
-                downloads.get(fileId);
+        DownloadState state = downloads.get(fileId);
 
         if (state == null) {
             AgentLog.warn(
@@ -277,14 +246,11 @@ public class FileDownloadManager {
         try {
             Path targetDirectory = Path.of(
                     System.getProperty("user.home"),
-                    "Downloads",
-                    "RemotePC"
+                    AgentConstants.DOWNLOADS_DIRECTORY,
+                    AgentConstants.REMOTE_PC_DIRECTORY
             );
 
-            Files.createDirectories(
-                    targetDirectory
-            );
-
+            Files.createDirectories(targetDirectory);
             return targetDirectory;
 
         } catch (Exception e) {
@@ -299,11 +265,10 @@ public class FileDownloadManager {
             String downloadUrl) {
 
         try {
-            HttpRequest request =
-                    HttpRequest.newBuilder()
-                            .uri(URI.create(downloadUrl))
-                            .GET()
-                            .build();
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(downloadUrl))
+                    .GET()
+                    .build();
 
             return httpClient.send(
                     request,
@@ -333,25 +298,19 @@ public class FileDownloadManager {
             InputStream responseStream,
             long totalBytes,
             DownloadState state,
-            FileDownloadProgressListener progressListener)
-            throws Exception {
+            FileDownloadProgressListener progressListener) {
 
         long downloadedBytes = 0;
         int lastPercent = -1;
 
-        long speedWindowStart =
-                System.currentTimeMillis();
-
+        long speedWindowStart = System.currentTimeMillis();
         long speedWindowBytes = 0;
 
         try (InputStream inputStream = responseStream;
              OutputStream outputStream =
-                     Files.newOutputStream(
-                             encryptedTempPath
-                     )) {
+                     Files.newOutputStream(encryptedTempPath)) {
 
-            byte[] buffer =
-                    new byte[DOWNLOAD_BUFFER_SIZE];
+            byte[] buffer = new byte[DOWNLOAD_BUFFER_SIZE];
 
             while (true) {
                 if (state.cancelled) {
@@ -368,37 +327,33 @@ public class FileDownloadManager {
                     break;
                 }
 
-                int read =
-                        inputStream.read(buffer);
+                int read = inputStream.read(buffer);
 
                 if (read == -1) {
                     break;
                 }
 
-                outputStream.write(
-                        buffer,
-                        0,
-                        read
-                );
+                outputStream.write(buffer, 0, read);
 
                 downloadedBytes += read;
                 speedWindowBytes += read;
 
                 if (totalBytes > 0) {
-                    int percent = (int) (
-                            downloadedBytes
-                                    * 100
-                                    / totalBytes
-                    );
+                    int percent =
+                            (int) (downloadedBytes * 100 / totalBytes);
 
                     if (percent != lastPercent) {
                         lastPercent = percent;
 
-                        logDownloadProgress(
-                                safeFileName,
-                                downloadedBytes,
-                                totalBytes,
-                                percent
+                        AgentLog.info(
+                                "Скачивание "
+                                        + safeFileName
+                                        + ": "
+                                        + percent
+                                        + "%, "
+                                        + formatBytes(downloadedBytes)
+                                        + " из "
+                                        + formatBytes(totalBytes)
                         );
 
                         notifyProgress(
@@ -410,33 +365,52 @@ public class FileDownloadManager {
                                 percent
                         );
                     }
-
-                } else {
-                    AgentLog.info(
-                            "Скачано зашифрованных данных для "
-                                    + safeFileName
-                                    + ": "
-                                    + formatBytes(
-                                    downloadedBytes
-                            )
-                    );
                 }
 
-                long[] speedState =
-                        applySpeedLimit(
-                                speedWindowStart,
-                                speedWindowBytes
-                        );
+                long elapsed =
+                        System.currentTimeMillis() - speedWindowStart;
 
-                speedWindowStart =
-                        speedState[0];
+                if (speedLimitBytesPerSecond > 0) {
+                    if (elapsed >= SPEED_WINDOW_MS) {
+                        speedWindowStart =
+                                System.currentTimeMillis();
+                        speedWindowBytes = 0;
 
-                speedWindowBytes =
-                        speedState[1];
+                    } else if (speedWindowBytes
+                            >= speedLimitBytesPerSecond) {
+
+                        long sleepMilliseconds =
+                                SPEED_WINDOW_MS - elapsed;
+
+                        if (sleepMilliseconds > 0) {
+                            Thread.sleep(sleepMilliseconds);
+                        }
+
+                        speedWindowStart =
+                                System.currentTimeMillis();
+                        speedWindowBytes = 0;
+                    }
+                }
             }
-        }
 
-        return downloadedBytes;
+            return downloadedBytes;
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+
+            throw new FileOperationException(
+                    "Скачивание файла было прервано: "
+                            + safeFileName,
+                    e
+            );
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Ошибка записи зашифрованного файла "
+                            + safeFileName,
+                    e
+            );
+        }
     }
 
     private void waitWhilePaused(
@@ -446,57 +420,8 @@ public class FileDownloadManager {
         while (state.paused
                 && !state.cancelled) {
 
-            Thread.sleep(
-                    PAUSE_CHECK_DELAY_MS
-            );
+            Thread.sleep(PAUSE_CHECK_DELAY_MS);
         }
-    }
-
-    private long[] applySpeedLimit(
-            long speedWindowStart,
-            long speedWindowBytes)
-            throws InterruptedException {
-
-        if (speedLimitBytesPerSecond <= 0) {
-            return new long[]{
-                    speedWindowStart,
-                    speedWindowBytes
-            };
-        }
-
-        long elapsed =
-                System.currentTimeMillis()
-                        - speedWindowStart;
-
-        if (elapsed >= 1000) {
-            return new long[]{
-                    System.currentTimeMillis(),
-                    0
-            };
-        }
-
-        if (speedWindowBytes
-                < speedLimitBytesPerSecond) {
-
-            return new long[]{
-                    speedWindowStart,
-                    speedWindowBytes
-            };
-        }
-
-        long sleepMilliseconds =
-                1000 - elapsed;
-
-        if (sleepMilliseconds > 0) {
-            Thread.sleep(
-                    sleepMilliseconds
-            );
-        }
-
-        return new long[]{
-                System.currentTimeMillis(),
-                0
-        };
     }
 
     private void decryptFile(
@@ -506,13 +431,9 @@ public class FileDownloadManager {
             String iv) {
 
         try (InputStream encryptedInputStream =
-                     Files.newInputStream(
-                             encryptedTempPath
-                     );
+                     Files.newInputStream(encryptedTempPath);
              OutputStream decryptedOutputStream =
-                     Files.newOutputStream(
-                             targetPath
-                     )) {
+                     Files.newOutputStream(targetPath)) {
 
             fileDecryptService.decrypt(
                     encryptedInputStream,
@@ -525,6 +446,22 @@ public class FileDownloadManager {
             throw new FileOperationException(
                     "Не удалось расшифровать скачанный файл: "
                             + targetPath.getFileName(),
+                    e
+            );
+        }
+    }
+
+    private void deleteCancelledDownloadFiles(
+            Path encryptedTempPath,
+            Path targetPath) {
+
+        try {
+            Files.deleteIfExists(encryptedTempPath);
+            Files.deleteIfExists(targetPath);
+
+        } catch (Exception e) {
+            throw new FileOperationException(
+                    "Не удалось удалить файлы отменённой загрузки",
                     e
             );
         }
@@ -551,68 +488,8 @@ public class FileDownloadManager {
         );
     }
 
-    private void notifyFinalProgress(
-            FileDownloadProgressListener listener,
-            String fileId,
-            String fileName,
-            long downloadedBytes,
-            long totalBytes) {
-
-        notifyProgress(
-                listener,
-                fileId,
-                fileName,
-                downloadedBytes,
-                totalBytes,
-                100
-        );
-    }
-
-    private void logDownloadProgress(
-            String fileName,
-            long downloadedBytes,
-            long totalBytes,
-            int percent) {
-
-        AgentLog.info(
-                "Скачивание "
-                        + fileName
-                        + ": "
-                        + percent
-                        + "%, "
-                        + formatBytes(downloadedBytes)
-                        + " из "
-                        + formatBytes(totalBytes)
-        );
-    }
-
-    private void deleteCancelledDownloadFiles(
-            Path encryptedTempPath,
-            Path targetPath) {
-
-        try {
-            Files.deleteIfExists(
-                    encryptedTempPath
-            );
-
-            Files.deleteIfExists(
-                    targetPath
-            );
-
-        } catch (Exception e) {
-            throw new FileOperationException(
-                    "Не удалось удалить файлы отменённой загрузки",
-                    e
-            );
-        }
-    }
-
-    private String sanitizeFileName(
-            String fileName) {
-
-        if (fileName == null
-                || fileName.isBlank()) {
-
+    private String sanitizeFileName(String fileName) {
+        if (fileName == null || fileName.isBlank()) {
             return "unknown_file";
         }
 
@@ -631,32 +508,20 @@ public class FileDownloadManager {
             return bytes + " B";
         }
 
-        double kilobytes =
-                bytes / 1024.0;
+        double kilobytes = bytes / 1024.0;
 
         if (kilobytes < 1024) {
-            return String.format(
-                    "%.1f KB",
-                    kilobytes
-            );
+            return String.format("%.1f KB", kilobytes);
         }
 
-        double megabytes =
-                kilobytes / 1024.0;
+        double megabytes = kilobytes / 1024.0;
 
         if (megabytes < 1024) {
-            return String.format(
-                    "%.1f MB",
-                    megabytes
-            );
+            return String.format("%.1f MB", megabytes);
         }
 
-        double gigabytes =
-                megabytes / 1024.0;
+        double gigabytes = megabytes / 1024.0;
 
-        return String.format(
-                "%.2f GB",
-                gigabytes
-        );
+        return String.format("%.2f GB", gigabytes);
     }
 }

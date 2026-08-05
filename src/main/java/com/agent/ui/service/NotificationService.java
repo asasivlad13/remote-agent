@@ -1,5 +1,6 @@
 package com.agent.ui.service;
 
+import com.agent.config.AgentConstants;
 import com.agent.logging.AgentLog;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -13,7 +14,7 @@ public class NotificationService {
         );
 
         DesktopNotification.show(
-                "Remote PC",
+                AgentConstants.APPLICATION_NAME,
                 message
         );
     }

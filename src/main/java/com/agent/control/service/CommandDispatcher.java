@@ -111,7 +111,7 @@ public class CommandDispatcher {
 
     public void dispatch(
             String action,
-            JsonNode json) throws Exception {
+            JsonNode json) {
 
         if (action == null
                 || action.isBlank()) {
