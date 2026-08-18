@@ -8,18 +8,37 @@ import org.java_websocket.client.WebSocketClient;
 
 import java.awt.Dimension;
 import java.awt.Toolkit;
+import java.net.InetAddress;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
 public class AgentRegistrationService {
 
+    /*
+     * Временно соответствует версии Maven-проекта.
+     *
+     * Позже при сборке полноценного приложения версия
+     * будет поступать из единого build metadata.
+     */
+    private static final String AGENT_VERSION =
+            "1.0-SNAPSHOT";
+
+    /*
+     * Версия собственного протокола взаимодействия
+     * agent <-> backend.
+     *
+     * Это не версия Java, HTTP или WebSocket.
+     */
+    private static final int PROTOCOL_VERSION =
+            1;
+
     private final WebSocketClient client;
     private final ObjectMapper mapper;
 
     public AgentRegistrationService(
-            WebSocketClient client) {
-
+            WebSocketClient client
+    ) {
         this(
                 client,
                 new ObjectMapper()
@@ -28,8 +47,8 @@ public class AgentRegistrationService {
 
     public AgentRegistrationService(
             WebSocketClient client,
-            ObjectMapper mapper) {
-
+            ObjectMapper mapper
+    ) {
         this.client = client;
         this.mapper = mapper;
     }
@@ -41,8 +60,8 @@ public class AgentRegistrationService {
             String token,
             String webrtcUrl,
             String streamName,
-            ScreenInfo screenInfo) {
-
+            ScreenInfo screenInfo
+    ) {
         try {
             Map<String, Object> message =
                     new HashMap<>();
@@ -70,6 +89,35 @@ public class AgentRegistrationService {
             message.put(
                     "token",
                     token
+            );
+
+            message.put(
+                    "deviceName",
+                    resolveDeviceName()
+            );
+
+            message.put(
+                    "osName",
+                    readSystemProperty(
+                            "os.name"
+                    )
+            );
+
+            message.put(
+                    "osVersion",
+                    readSystemProperty(
+                            "os.version"
+                    )
+            );
+
+            message.put(
+                    "agentVersion",
+                    AGENT_VERSION
+            );
+
+            message.put(
+                    "protocolVersion",
+                    PROTOCOL_VERSION
             );
 
             addScreenInfo(
@@ -105,6 +153,22 @@ public class AgentRegistrationService {
             );
 
             AgentLog.info(
+                    "Устройство: "
+                            + message.get("deviceName")
+                            + ", ОС: "
+                            + message.get("osName")
+                            + " "
+                            + message.get("osVersion")
+            );
+
+            AgentLog.info(
+                    "Версия агента: "
+                            + AGENT_VERSION
+                            + ", версия протокола: "
+                            + PROTOCOL_VERSION
+            );
+
+            AgentLog.info(
                     "Физическое разрешение экрана: "
                             + message.get("screenWidth")
                             + "x"
@@ -130,10 +194,60 @@ public class AgentRegistrationService {
         }
     }
 
+    private String resolveDeviceName() {
+        String computerName =
+                System.getenv(
+                        "COMPUTERNAME"
+                );
+
+        if (computerName != null
+                && !computerName.isBlank()) {
+
+            return computerName.strip();
+        }
+
+        try {
+            String hostName =
+                    InetAddress.getLocalHost()
+                            .getHostName();
+
+            if (hostName != null
+                    && !hostName.isBlank()) {
+
+                return hostName.strip();
+            }
+
+        } catch (Exception e) {
+            AgentLog.warn(
+                    "Не удалось определить системное имя устройства: "
+                            + safeMessage(e)
+            );
+        }
+
+        return "unknown-device";
+    }
+
+    private String readSystemProperty(
+            String propertyName
+    ) {
+        String value =
+                System.getProperty(
+                        propertyName
+                );
+
+        if (value == null
+                || value.isBlank()) {
+
+            return "unknown";
+        }
+
+        return value.strip();
+    }
+
     private void addScreenInfo(
             Map<String, Object> message,
-            ScreenInfo screenInfo) {
-
+            ScreenInfo screenInfo
+    ) {
         if (screenInfo != null) {
             message.put(
                     "screenWidth",
@@ -184,13 +298,15 @@ public class AgentRegistrationService {
     }
 
     private String safeMessage(
-            Exception exception) {
-
+            Exception exception
+    ) {
         String message =
                 exception.getMessage();
 
-        return message == null || message.isBlank()
-                ? exception.getClass().getSimpleName()
+        return message == null
+                || message.isBlank()
+                ? exception.getClass()
+                .getSimpleName()
                 : message;
     }
 }
