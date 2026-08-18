@@ -10,13 +10,16 @@ import java.awt.Dimension;
 import java.awt.Toolkit;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 public class AgentRegistrationService {
 
     private final WebSocketClient client;
     private final ObjectMapper mapper;
 
-    public AgentRegistrationService(WebSocketClient client) {
+    public AgentRegistrationService(
+            WebSocketClient client) {
+
         this(
                 client,
                 new ObjectMapper()
@@ -33,6 +36,7 @@ public class AgentRegistrationService {
 
     public void sendRegistration(
             String pcName,
+            UUID installationId,
             String macAddress,
             String token,
             String webrtcUrl,
@@ -40,33 +44,62 @@ public class AgentRegistrationService {
             ScreenInfo screenInfo) {
 
         try {
-            Map<String, Object> message = new HashMap<>();
+            Map<String, Object> message =
+                    new HashMap<>();
 
             message.put(
                     "type",
                     AgentMessageTypes.REGISTER
             );
-            message.put("pcName", pcName);
-            message.put("mac", macAddress);
-            message.put("token", token);
+
+            message.put(
+                    "pcName",
+                    pcName
+            );
+
+            message.put(
+                    "installationId",
+                    installationId.toString()
+            );
+
+            message.put(
+                    "mac",
+                    macAddress
+            );
+
+            message.put(
+                    "token",
+                    token
+            );
 
             addScreenInfo(
                     message,
                     screenInfo
             );
 
-            message.put("webrtcUrl", webrtcUrl);
-            message.put("streamName", streamName);
+            message.put(
+                    "webrtcUrl",
+                    webrtcUrl
+            );
+
+            message.put(
+                    "streamName",
+                    streamName
+            );
 
             String json =
-                    mapper.writeValueAsString(message);
+                    mapper.writeValueAsString(
+                            message
+                    );
 
             client.send(json);
 
             AgentLog.success(
                     "Регистрация агента отправлена: "
                             + pcName
-                            + " ("
+                            + " (installationId="
+                            + installationId
+                            + ", mac="
                             + macAddress
                             + ")"
             );
@@ -79,11 +112,13 @@ public class AgentRegistrationService {
             );
 
             AgentLog.info(
-                    "WebRTC URL: " + webrtcUrl
+                    "WebRTC URL: "
+                            + webrtcUrl
             );
 
             AgentLog.info(
-                    "Имя видеопотока: " + streamName
+                    "Имя видеопотока: "
+                            + streamName
             );
 
         } catch (Exception e) {
@@ -104,38 +139,55 @@ public class AgentRegistrationService {
                     "screenWidth",
                     screenInfo.getPhysicalWidth()
             );
+
             message.put(
                     "screenHeight",
                     screenInfo.getPhysicalHeight()
             );
+
             message.put(
                     "scaleX",
                     screenInfo.getScaleX()
             );
+
             message.put(
                     "scaleY",
                     screenInfo.getScaleY()
             );
+
             return;
         }
 
         Dimension screenSize =
-                Toolkit.getDefaultToolkit().getScreenSize();
+                Toolkit.getDefaultToolkit()
+                        .getScreenSize();
 
         message.put(
                 "screenWidth",
                 screenSize.width
         );
+
         message.put(
                 "screenHeight",
                 screenSize.height
         );
-        message.put("scaleX", 1.0);
-        message.put("scaleY", 1.0);
+
+        message.put(
+                "scaleX",
+                1.0
+        );
+
+        message.put(
+                "scaleY",
+                1.0
+        );
     }
 
-    private String safeMessage(Exception exception) {
-        String message = exception.getMessage();
+    private String safeMessage(
+            Exception exception) {
+
+        String message =
+                exception.getMessage();
 
         return message == null || message.isBlank()
                 ? exception.getClass().getSimpleName()

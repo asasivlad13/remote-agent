@@ -2,11 +2,14 @@ package com.agent.app;
 
 import com.agent.auth.service.AuthClient;
 import com.agent.config.AgentConfig;
+import com.agent.identity.InstallationIdProvider;
 import com.agent.logging.AgentLog;
 import com.agent.network.client.AgentWebSocketClient;
 import com.agent.network.service.MacAddressProvider;
 import com.agent.video.VideoStreamService;
 import com.agent.video.service.GStreamerManager;
+
+import java.util.UUID;
 
 public class AgentBootstrap {
 
@@ -16,8 +19,14 @@ public class AgentBootstrap {
         AgentConfig config = AgentConfig.load();
         printConfig(config);
 
-        String macAddress = resolveMacAddress();
-        String token = authenticate(config);
+        UUID installationId =
+                resolveInstallationId();
+
+        String macAddress =
+                resolveMacAddress();
+
+        String token =
+                authenticate(config);
 
         VideoStreamService videoStreamService =
                 createVideoStreamService(config);
@@ -25,6 +34,7 @@ public class AgentBootstrap {
         AgentWebSocketClient webSocketClient =
                 createWebSocketClient(
                         config,
+                        installationId,
                         macAddress,
                         token,
                         videoStreamService
@@ -36,6 +46,18 @@ public class AgentBootstrap {
         );
 
         runtime.start();
+    }
+
+    private UUID resolveInstallationId() {
+        UUID installationId =
+                InstallationIdProvider.getInstallationId();
+
+        AgentLog.success(
+                "Идентификатор установки агента: "
+                        + installationId
+        );
+
+        return installationId;
     }
 
     private String resolveMacAddress() {
@@ -93,6 +115,7 @@ public class AgentBootstrap {
 
     private AgentWebSocketClient createWebSocketClient(
             AgentConfig config,
+            UUID installationId,
             String macAddress,
             String token,
             VideoStreamService videoStreamService) {
@@ -104,6 +127,7 @@ public class AgentBootstrap {
         return new AgentWebSocketClient(
                 config.getWsUrl(),
                 config.getPcName(),
+                installationId,
                 macAddress,
                 token,
                 config.getVideoPublicUrl(),

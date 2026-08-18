@@ -22,10 +22,12 @@ import com.agent.websocket.AgentMessageHandler;
 import org.java_websocket.client.WebSocketClient;
 
 import java.awt.Robot;
+import java.util.UUID;
 
 public class AgentRuntimeFactory {
 
     private final String pcName;
+    private final UUID installationId;
     private final String macAddress;
     private final String token;
     private final String webrtcUrl;
@@ -34,6 +36,7 @@ public class AgentRuntimeFactory {
 
     public AgentRuntimeFactory(
             String pcName,
+            UUID installationId,
             String macAddress,
             String token,
             String webrtcUrl,
@@ -41,6 +44,7 @@ public class AgentRuntimeFactory {
             VideoStreamService videoStreamService) {
 
         this.pcName = pcName;
+        this.installationId = installationId;
         this.macAddress = macAddress;
         this.token = token;
         this.webrtcUrl = webrtcUrl;
@@ -57,6 +61,7 @@ public class AgentRuntimeFactory {
             );
 
             Robot robot = new Robot();
+
             ScreenInfo screenInfo =
                     ScreenInfo.detect();
 
@@ -134,6 +139,7 @@ public class AgentRuntimeFactory {
 
             registrationService.sendRegistration(
                     pcName,
+                    installationId,
                     macAddress,
                     token,
                     webrtcUrl,

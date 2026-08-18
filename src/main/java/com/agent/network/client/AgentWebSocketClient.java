@@ -8,6 +8,7 @@ import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
 
 import java.net.URI;
+import java.util.UUID;
 
 public class AgentWebSocketClient extends WebSocketClient {
 
@@ -18,6 +19,7 @@ public class AgentWebSocketClient extends WebSocketClient {
     public AgentWebSocketClient(
             String serverUrl,
             String pcName,
+            UUID installationId,
             String macAddress,
             String token,
             String webrtcUrl,
@@ -28,6 +30,7 @@ public class AgentWebSocketClient extends WebSocketClient {
 
         this.runtimeFactory = new AgentRuntimeFactory(
                 pcName,
+                installationId,
                 macAddress,
                 token,
                 webrtcUrl,
@@ -80,9 +83,10 @@ public class AgentWebSocketClient extends WebSocketClient {
             String reason,
             boolean remote) {
 
-        String closeReason = reason == null || reason.isBlank()
-                ? "причина не указана"
-                : reason;
+        String closeReason =
+                reason == null || reason.isBlank()
+                        ? "причина не указана"
+                        : reason;
 
         AgentLog.warn(
                 "WebSocket-соединение закрыто: "
@@ -106,7 +110,8 @@ public class AgentWebSocketClient extends WebSocketClient {
     }
 
     private void shutdownRuntime() {
-        AgentRuntimeContext context = runtimeContext;
+        AgentRuntimeContext context =
+                runtimeContext;
 
         runtimeContext = null;
 
@@ -115,12 +120,15 @@ public class AgentWebSocketClient extends WebSocketClient {
         }
     }
 
-    private String safeMessage(Exception exception) {
+    private String safeMessage(
+            Exception exception) {
+
         if (exception == null) {
             return "неизвестная ошибка";
         }
 
-        String message = exception.getMessage();
+        String message =
+                exception.getMessage();
 
         return message == null || message.isBlank()
                 ? exception.getClass().getSimpleName()
