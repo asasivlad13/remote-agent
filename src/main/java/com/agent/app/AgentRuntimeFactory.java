@@ -1,5 +1,6 @@
 package com.agent.app;
 
+import com.agent.auth.model.AgentAuthCredential;
 import com.agent.control.service.CommandDispatcher;
 import com.agent.control.service.FileCommandService;
 import com.agent.control.service.FileProgressSender;
@@ -29,7 +30,7 @@ public class AgentRuntimeFactory {
     private final String pcName;
     private final UUID installationId;
     private final String macAddress;
-    private final String token;
+    private final AgentAuthCredential authCredential;
     private final String webrtcUrl;
     private final String streamName;
     private final VideoStreamService videoStreamService;
@@ -38,7 +39,7 @@ public class AgentRuntimeFactory {
             String pcName,
             UUID installationId,
             String macAddress,
-            String token,
+            AgentAuthCredential authCredential,
             String webrtcUrl,
             String streamName,
             VideoStreamService videoStreamService) {
@@ -46,7 +47,7 @@ public class AgentRuntimeFactory {
         this.pcName = pcName;
         this.installationId = installationId;
         this.macAddress = macAddress;
-        this.token = token;
+        this.authCredential = authCredential;
         this.webrtcUrl = webrtcUrl;
         this.streamName = streamName;
         this.videoStreamService = videoStreamService;
@@ -141,7 +142,7 @@ public class AgentRuntimeFactory {
                     pcName,
                     installationId,
                     macAddress,
-                    token,
+                    authCredential,
                     webrtcUrl,
                     streamName,
                     screenInfo

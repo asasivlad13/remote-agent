@@ -1,5 +1,6 @@
 package com.agent.app;
 
+import com.agent.auth.model.AgentAuthCredential;
 import com.agent.auth.service.AuthClient;
 import com.agent.config.AgentConfig;
 import com.agent.identity.InstallationIdProvider;
@@ -25,7 +26,7 @@ public class AgentBootstrap {
         String macAddress =
                 resolveMacAddress();
 
-        String token =
+        AgentAuthCredential authCredential =
                 authenticate(config);
 
         VideoStreamService videoStreamService =
@@ -36,7 +37,7 @@ public class AgentBootstrap {
                         config,
                         installationId,
                         macAddress,
-                        token,
+                        authCredential,
                         videoStreamService
                 );
 
@@ -71,7 +72,7 @@ public class AgentBootstrap {
         return macAddress;
     }
 
-    private String authenticate(
+    private AgentAuthCredential authenticate(
             AgentConfig config) {
 
         String token =
@@ -81,7 +82,10 @@ public class AgentBootstrap {
                 "Токен авторизации получен"
         );
 
-        return token;
+        return AgentAuthCredential
+                .legacyJwt(
+                        token
+                );
     }
 
     private VideoStreamService createVideoStreamService(
@@ -117,7 +121,7 @@ public class AgentBootstrap {
             AgentConfig config,
             UUID installationId,
             String macAddress,
-            String token,
+            AgentAuthCredential authCredential,
             VideoStreamService videoStreamService) {
 
         AgentLog.info(
@@ -129,7 +133,7 @@ public class AgentBootstrap {
                 config.getPcName(),
                 installationId,
                 macAddress,
-                token,
+                authCredential,
                 config.getVideoPublicUrl(),
                 config.getVideoStreamName(),
                 videoStreamService

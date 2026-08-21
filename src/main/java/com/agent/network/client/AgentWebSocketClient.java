@@ -2,6 +2,7 @@ package com.agent.network.client;
 
 import com.agent.app.AgentRuntimeContext;
 import com.agent.app.AgentRuntimeFactory;
+import com.agent.auth.model.AgentAuthCredential;
 import com.agent.logging.AgentLog;
 import com.agent.video.VideoStreamService;
 import org.java_websocket.client.WebSocketClient;
@@ -21,7 +22,7 @@ public class AgentWebSocketClient extends WebSocketClient {
             String pcName,
             UUID installationId,
             String macAddress,
-            String token,
+            AgentAuthCredential authCredential,
             String webrtcUrl,
             String streamName,
             VideoStreamService videoStreamService) {
@@ -32,7 +33,7 @@ public class AgentWebSocketClient extends WebSocketClient {
                 pcName,
                 installationId,
                 macAddress,
-                token,
+                authCredential,
                 webrtcUrl,
                 streamName,
                 videoStreamService

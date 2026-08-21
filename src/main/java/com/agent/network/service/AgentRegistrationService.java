@@ -1,5 +1,6 @@
 package com.agent.network.service;
 
+import com.agent.auth.model.AgentAuthCredential;
 import com.agent.logging.AgentLog;
 import com.agent.video.dto.ScreenInfo;
 import com.agent.websocket.AgentMessageTypes;
@@ -57,7 +58,7 @@ public class AgentRegistrationService {
             String pcName,
             UUID installationId,
             String macAddress,
-            String token,
+            AgentAuthCredential authCredential,
             String webrtcUrl,
             String streamName,
             ScreenInfo screenInfo
@@ -86,9 +87,9 @@ public class AgentRegistrationService {
                     macAddress
             );
 
-            message.put(
-                    "token",
-                    token
+            addAuthentication(
+                    message,
+                    authCredential
             );
 
             message.put(
@@ -191,6 +192,31 @@ public class AgentRegistrationService {
                             + safeMessage(e),
                     e
             );
+        }
+    }
+
+    private void addAuthentication(
+            Map<String, Object> message,
+            AgentAuthCredential authCredential
+    ) {
+        if (authCredential == null) {
+            throw new IllegalArgumentException(
+                    "Учётные данные агента не должны быть null"
+            );
+        }
+
+        switch (authCredential.getMode()) {
+            case LEGACY_JWT ->
+                    message.put(
+                            "token",
+                            authCredential.getValue()
+                    );
+
+            case DEVICE_CREDENTIAL ->
+                    message.put(
+                            "deviceCredential",
+                            authCredential.getValue()
+                    );
         }
     }
 
