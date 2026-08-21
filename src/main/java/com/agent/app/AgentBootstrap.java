@@ -3,6 +3,7 @@ package com.agent.app;
 import com.agent.auth.model.AgentAuthCredential;
 import com.agent.auth.service.AuthClient;
 import com.agent.config.AgentConfig;
+import com.agent.identity.DeviceCredentialStore;
 import com.agent.identity.InstallationIdProvider;
 import com.agent.logging.AgentLog;
 import com.agent.network.client.AgentWebSocketClient;
@@ -10,6 +11,7 @@ import com.agent.network.service.MacAddressProvider;
 import com.agent.video.VideoStreamService;
 import com.agent.video.service.GStreamerManager;
 
+import java.util.Optional;
 import java.util.UUID;
 
 public class AgentBootstrap {
@@ -27,7 +29,9 @@ public class AgentBootstrap {
                 resolveMacAddress();
 
         AgentAuthCredential authCredential =
-                authenticate(config);
+                resolveAuthCredential(
+                        config
+                );
 
         VideoStreamService videoStreamService =
                 createVideoStreamService(config);
@@ -72,14 +76,49 @@ public class AgentBootstrap {
         return macAddress;
     }
 
-    private AgentAuthCredential authenticate(
-            AgentConfig config) {
+    /*
+     * Если device credential уже был выдан этой
+     * установке и сохранён локально, пользовательский
+     * login больше не выполняется.
+     *
+     * Legacy JWT используется только как временный
+     * bootstrap для установки, у которой credential
+     * ещё отсутствует.
+     */
+    private AgentAuthCredential resolveAuthCredential(
+            AgentConfig config
+    ) {
+        DeviceCredentialStore credentialStore =
+                new DeviceCredentialStore();
+
+        Optional<String> storedCredential =
+                credentialStore.load();
+
+        if (storedCredential.isPresent()) {
+            AgentLog.success(
+                    "Сохранённый device credential найден"
+            );
+
+            AgentLog.info(
+                    "Авторизация агента будет выполнена по device credential"
+            );
+
+            return AgentAuthCredential
+                    .deviceCredential(
+                            storedCredential.get()
+                    );
+        }
+
+        AgentLog.info(
+                "Device credential отсутствует, используется первичная legacy-авторизация"
+        );
 
         String token =
-                new AuthClient(config).getToken();
+                new AuthClient(config)
+                        .getToken();
 
         AgentLog.success(
-                "Токен авторизации получен"
+                "Токен первичной авторизации получен"
         );
 
         return AgentAuthCredential
