@@ -12,6 +12,7 @@ import java.util.Properties;
 public class AgentConfig {
 
     private final String wsUrl;
+    private final String apiUrl;
     private final String authUrl;
     private final String pcName;
     private final String username;
@@ -31,6 +32,11 @@ public class AgentConfig {
         this.wsUrl = getRequiredProperty(
                 properties,
                 "server.ws.url"
+        );
+
+        this.apiUrl = getRequiredProperty(
+                properties,
+                "server.api.url"
         );
 
         this.authUrl = getRequiredProperty(
@@ -193,6 +199,10 @@ public class AgentConfig {
 
     public String getWsUrl() {
         return wsUrl;
+    }
+
+    public String getApiUrl() {
+        return apiUrl;
     }
 
     public String getAuthUrl() {
