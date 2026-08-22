@@ -1,6 +1,8 @@
 package com.agent.app;
 
 import com.agent.auth.model.AgentAuthCredential;
+import com.agent.auth.service.DeviceCredentialClient;
+import com.agent.auth.service.DeviceCredentialProvisioningService;
 import com.agent.control.service.CommandDispatcher;
 import com.agent.control.service.FileCommandService;
 import com.agent.control.service.FileProgressSender;
@@ -13,6 +15,7 @@ import com.agent.file.service.FileProgressService;
 import com.agent.file.service.FileTransferManager;
 import com.agent.file.service.RemoteFileBrowserService;
 import com.agent.gamepad.service.VirtualGamepadService;
+import com.agent.identity.DeviceCredentialStore;
 import com.agent.logging.AgentLog;
 import com.agent.network.service.AgentRegistrationService;
 import com.agent.network.service.HeartbeatService;
@@ -27,6 +30,7 @@ import java.util.UUID;
 
 public class AgentRuntimeFactory {
 
+    private final String apiUrl;
     private final String pcName;
     private final UUID installationId;
     private final String macAddress;
@@ -36,6 +40,7 @@ public class AgentRuntimeFactory {
     private final VideoStreamService videoStreamService;
 
     public AgentRuntimeFactory(
+            String apiUrl,
             String pcName,
             UUID installationId,
             String macAddress,
@@ -44,6 +49,7 @@ public class AgentRuntimeFactory {
             String streamName,
             VideoStreamService videoStreamService) {
 
+        this.apiUrl = apiUrl;
         this.pcName = pcName;
         this.installationId = installationId;
         this.macAddress = macAddress;
@@ -128,11 +134,22 @@ public class AgentRuntimeFactory {
             NotificationService notificationService =
                     new NotificationService();
 
+            DeviceCredentialProvisioningService
+                    deviceCredentialProvisioningService =
+                    new DeviceCredentialProvisioningService(
+                            authCredential,
+                            new DeviceCredentialClient(
+                                    apiUrl
+                            ),
+                            new DeviceCredentialStore()
+                    );
+
             AgentMessageHandler messageHandler =
                     new AgentMessageHandler(
                             commandDispatcher,
                             remoteFileBrowserService,
-                            notificationService
+                            notificationService,
+                            deviceCredentialProvisioningService
                     );
 
             AgentRegistrationService registrationService =

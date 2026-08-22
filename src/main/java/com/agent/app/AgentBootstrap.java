@@ -169,6 +169,7 @@ public class AgentBootstrap {
 
         return new AgentWebSocketClient(
                 config.getWsUrl(),
+                config.getApiUrl(),
                 config.getPcName(),
                 installationId,
                 macAddress,
@@ -197,6 +198,11 @@ public class AgentBootstrap {
         AgentLog.info(
                 "Server WS: "
                         + config.getWsUrl()
+        );
+
+        AgentLog.info(
+                "Server API: "
+                        + config.getApiUrl()
         );
 
         AgentLog.info(

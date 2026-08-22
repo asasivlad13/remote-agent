@@ -19,6 +19,7 @@ public class AgentWebSocketClient extends WebSocketClient {
 
     public AgentWebSocketClient(
             String serverUrl,
+            String apiUrl,
             String pcName,
             UUID installationId,
             String macAddress,
@@ -30,6 +31,7 @@ public class AgentWebSocketClient extends WebSocketClient {
         super(URI.create(serverUrl));
 
         this.runtimeFactory = new AgentRuntimeFactory(
+                apiUrl,
                 pcName,
                 installationId,
                 macAddress,

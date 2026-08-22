@@ -1,5 +1,6 @@
 package com.agent.websocket;
 
+import com.agent.auth.service.DeviceCredentialProvisioningService;
 import com.agent.control.service.CommandDispatcher;
 import com.agent.exception.AgentProtocolException;
 import com.agent.file.service.RemoteFileBrowserService;
@@ -10,21 +11,29 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class AgentMessageHandler {
 
+    private static final String STATUS_REGISTERED =
+            "registered";
+
     private final ObjectMapper mapper;
     private final CommandDispatcher commandDispatcher;
     private final RemoteFileBrowserService remoteFileBrowserService;
     private final NotificationService notificationService;
+    private final DeviceCredentialProvisioningService
+            deviceCredentialProvisioningService;
 
     public AgentMessageHandler(
             CommandDispatcher commandDispatcher,
             RemoteFileBrowserService remoteFileBrowserService,
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            DeviceCredentialProvisioningService
+                    deviceCredentialProvisioningService) {
 
         this(
                 new ObjectMapper(),
                 commandDispatcher,
                 remoteFileBrowserService,
-                notificationService
+                notificationService,
+                deviceCredentialProvisioningService
         );
     }
 
@@ -32,7 +41,9 @@ public class AgentMessageHandler {
             ObjectMapper mapper,
             CommandDispatcher commandDispatcher,
             RemoteFileBrowserService remoteFileBrowserService,
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            DeviceCredentialProvisioningService
+                    deviceCredentialProvisioningService) {
 
         this.mapper = mapper;
         this.commandDispatcher = commandDispatcher;
@@ -40,6 +51,8 @@ public class AgentMessageHandler {
                 remoteFileBrowserService;
         this.notificationService =
                 notificationService;
+        this.deviceCredentialProvisioningService =
+                deviceCredentialProvisioningService;
     }
 
     public void handle(String message) {
@@ -173,7 +186,50 @@ public class AgentMessageHandler {
                 "Статус сервера: " + status
         );
 
+        if (STATUS_REGISTERED.equals(
+                status
+        )) {
+            handleRegisteredStatus(
+                    json
+            );
+        }
+
         return true;
+    }
+
+    private void handleRegisteredStatus(
+            JsonNode json) {
+
+        JsonNode pcIdNode =
+                json.get("pcId");
+
+        if (pcIdNode == null
+                || pcIdNode.isNull()
+                || !pcIdNode.canConvertToLong()) {
+
+            throw new AgentProtocolException(
+                    "Статус registered не содержит корректный pcId"
+            );
+        }
+
+        long pcId =
+                pcIdNode.asLong();
+
+        if (pcId <= 0) {
+            throw new AgentProtocolException(
+                    "Поле pcId должно быть больше нуля"
+            );
+        }
+
+        AgentLog.success(
+                "Регистрация агента подтверждена сервером: pcId="
+                        + pcId
+        );
+
+        deviceCredentialProvisioningService
+                .handleRegistered(
+                        pcId
+                );
     }
 
     private void handleCommand(
