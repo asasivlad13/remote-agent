@@ -19,11 +19,21 @@ public class AgentBootstrap {
     public void start() {
         printHeader();
 
-        AgentConfig config = AgentConfig.load();
-        printConfig(config);
+        AgentConfig config =
+                AgentConfig.load();
 
         UUID installationId =
                 resolveInstallationId();
+
+        String videoStreamName =
+                config.getVideoStreamName(
+                        installationId
+                );
+
+        printConfig(
+                config,
+                videoStreamName
+        );
 
         String macAddress =
                 resolveMacAddress();
@@ -34,7 +44,10 @@ public class AgentBootstrap {
                 );
 
         VideoStreamService videoStreamService =
-                createVideoStreamService(config);
+                createVideoStreamService(
+                        config,
+                        videoStreamName
+                );
 
         AgentWebSocketClient webSocketClient =
                 createWebSocketClient(
@@ -42,20 +55,23 @@ public class AgentBootstrap {
                         installationId,
                         macAddress,
                         authCredential,
+                        videoStreamName,
                         videoStreamService
                 );
 
-        AgentRuntime runtime = new AgentRuntime(
-                webSocketClient,
-                videoStreamService
-        );
+        AgentRuntime runtime =
+                new AgentRuntime(
+                        webSocketClient,
+                        videoStreamService
+                );
 
         runtime.start();
     }
 
     private UUID resolveInstallationId() {
         UUID installationId =
-                InstallationIdProvider.getInstallationId();
+                InstallationIdProvider
+                        .getInstallationId();
 
         AgentLog.success(
                 "Идентификатор установки агента: "
@@ -67,11 +83,20 @@ public class AgentBootstrap {
 
     private String resolveMacAddress() {
         String macAddress =
-                MacAddressProvider.getMacAddress();
+                MacAddressProvider
+                        .getMacAddress();
 
-        AgentLog.success(
-                "MAC-адрес определён: " + macAddress
-        );
+        if (macAddress != null) {
+            AgentLog.success(
+                    "MAC-адрес определён: "
+                            + macAddress
+            );
+
+        } else {
+            AgentLog.info(
+                    "MAC-адрес отсутствует; installationId используется как идентификатор установки"
+            );
+        }
 
         return macAddress;
     }
@@ -128,12 +153,14 @@ public class AgentBootstrap {
     }
 
     private VideoStreamService createVideoStreamService(
-            AgentConfig config) {
-
+            AgentConfig config,
+            String videoStreamName
+    ) {
         if (!config.isVideoEnabled()) {
             AgentLog.info(
                     "Видеотрансляция отключена конфигурацией"
             );
+
             return null;
         }
 
@@ -141,7 +168,7 @@ public class AgentBootstrap {
                 new GStreamerManager(
                         config.getGstLaunchPath(),
                         config.getGstreamerWebrtcPort(),
-                        config.getVideoStreamName(),
+                        videoStreamName,
                         config.getGstreamerWidth(),
                         config.getGstreamerHeight(),
                         config.getGstreamerFps()
@@ -161,8 +188,9 @@ public class AgentBootstrap {
             UUID installationId,
             String macAddress,
             AgentAuthCredential authCredential,
-            VideoStreamService videoStreamService) {
-
+            String videoStreamName,
+            VideoStreamService videoStreamService
+    ) {
         AgentLog.info(
                 "Создание WebSocket-клиента агента"
         );
@@ -175,22 +203,25 @@ public class AgentBootstrap {
                 macAddress,
                 authCredential,
                 config.getVideoPublicUrl(),
-                config.getVideoStreamName(),
+                videoStreamName,
                 videoStreamService
         );
     }
 
     private void printHeader() {
         AgentLog.separator();
+
         AgentLog.raw(
                 "     Remote PC Agent v2.0"
         );
+
         AgentLog.separator();
     }
 
     private void printConfig(
-            AgentConfig config) {
-
+            AgentConfig config,
+            String videoStreamName
+    ) {
         AgentLog.success(
                 "Конфигурация загружена"
         );
@@ -222,7 +253,7 @@ public class AgentBootstrap {
 
         AgentLog.info(
                 "Video stream name: "
-                        + config.getVideoStreamName()
+                        + videoStreamName
         );
 
         AgentLog.info(

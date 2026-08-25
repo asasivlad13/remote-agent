@@ -47,27 +47,43 @@ public class AgentRuntimeFactory {
             AgentAuthCredential authCredential,
             String webrtcUrl,
             String streamName,
-            VideoStreamService videoStreamService) {
+            VideoStreamService videoStreamService
+    ) {
+        this.apiUrl =
+                apiUrl;
 
-        this.apiUrl = apiUrl;
-        this.pcName = pcName;
-        this.installationId = installationId;
-        this.macAddress = macAddress;
-        this.authCredential = authCredential;
-        this.webrtcUrl = webrtcUrl;
-        this.streamName = streamName;
-        this.videoStreamService = videoStreamService;
+        this.pcName =
+                pcName;
+
+        this.installationId =
+                installationId;
+
+        this.macAddress =
+                macAddress;
+
+        this.authCredential =
+                authCredential;
+
+        this.webrtcUrl =
+                webrtcUrl;
+
+        this.streamName =
+                streamName;
+
+        this.videoStreamService =
+                videoStreamService;
     }
 
     public AgentRuntimeContext create(
-            WebSocketClient client) {
-
+            WebSocketClient client
+    ) {
         try {
             AgentLog.info(
                     "Начата инициализация рабочего окружения агента"
             );
 
-            Robot robot = new Robot();
+            Robot robot =
+                    new Robot();
 
             ScreenInfo screenInfo =
                     ScreenInfo.detect();
@@ -88,7 +104,9 @@ public class AgentRuntimeFactory {
                     );
 
             KeyboardControlService keyboardControlService =
-                    new KeyboardControlService(robot);
+                    new KeyboardControlService(
+                            robot
+                    );
 
             PowerControlService powerControlService =
                     new PowerControlService(
@@ -96,13 +114,17 @@ public class AgentRuntimeFactory {
                     );
 
             FileDownloadManager fileDownloadManager =
-                    new FileDownloadManager(0);
+                    new FileDownloadManager(
+                            0
+                    );
 
             FileTransferManager fileTransferManager =
                     new FileTransferManager();
 
             FileProgressService fileProgressService =
-                    new FileProgressService(client);
+                    new FileProgressService(
+                            client
+                    );
 
             FileProgressSender progressSender =
                     createFileProgressSender(
@@ -117,7 +139,9 @@ public class AgentRuntimeFactory {
                     );
 
             RemoteFileBrowserService remoteFileBrowserService =
-                    new RemoteFileBrowserService(client);
+                    new RemoteFileBrowserService(
+                            client
+                    );
 
             VirtualGamepadService virtualGamepadService =
                     new VirtualGamepadService();
@@ -153,7 +177,9 @@ public class AgentRuntimeFactory {
                     );
 
             AgentRegistrationService registrationService =
-                    new AgentRegistrationService(client);
+                    new AgentRegistrationService(
+                            client
+                    );
 
             registrationService.sendRegistration(
                     pcName,
@@ -166,7 +192,9 @@ public class AgentRuntimeFactory {
             );
 
             HeartbeatService heartbeatService =
-                    new HeartbeatService(client);
+                    new HeartbeatService(
+                            client
+                    );
 
             heartbeatService.start();
 
@@ -194,8 +222,8 @@ public class AgentRuntimeFactory {
     }
 
     private FileProgressSender createFileProgressSender(
-            FileProgressService fileProgressService) {
-
+            FileProgressService fileProgressService
+    ) {
         return new FileProgressSender() {
 
             @Override
@@ -204,30 +232,30 @@ public class AgentRuntimeFactory {
                     String fileName,
                     long downloadedBytes,
                     long totalBytes,
-                    int percent) {
-
-                fileProgressService.sendFileProgress(
-                        pcName,
-                        macAddress,
-                        fileId,
-                        fileName,
-                        downloadedBytes,
-                        totalBytes,
-                        percent
-                );
+                    int percent
+            ) {
+                fileProgressService
+                        .sendFileProgress(
+                                pcName,
+                                fileId,
+                                fileName,
+                                downloadedBytes,
+                                totalBytes,
+                                percent
+                        );
             }
 
             @Override
             public void sendFileDownloadComplete(
                     String fileId,
-                    String fileName) {
-
-                fileProgressService.sendFileDownloadComplete(
-                        pcName,
-                        macAddress,
-                        fileId,
-                        fileName
-                );
+                    String fileName
+            ) {
+                fileProgressService
+                        .sendFileDownloadComplete(
+                                pcName,
+                                fileId,
+                                fileName
+                        );
             }
         };
     }

@@ -7,9 +7,6 @@ import java.util.Enumeration;
 
 public final class MacAddressProvider {
 
-    private static final String FALLBACK_MAC =
-            "AA:BB:CC:DD:EE:FF";
-
     private static final String EMPTY_MAC =
             "00:00:00:00:00:00";
 
@@ -24,14 +21,18 @@ public final class MacAddressProvider {
                 && !macFromProperty.isBlank()) {
 
             String normalizedMac =
-                    macFromProperty.trim().toUpperCase();
+                    macFromProperty
+                            .trim()
+                            .toUpperCase();
 
-            AgentLog.info(
-                    "Используется MAC-адрес из системного параметра: "
-                            + normalizedMac
-            );
+            if (!EMPTY_MAC.equals(normalizedMac)) {
+                AgentLog.info(
+                        "Используется MAC-адрес из системного параметра: "
+                                + normalizedMac
+                );
 
-            return normalizedMac;
+                return normalizedMac;
+            }
         }
 
         try {
@@ -54,7 +55,8 @@ public final class MacAddressProvider {
                         continue;
                     }
 
-                    String detectedMac = formatMac(mac);
+                    String detectedMac =
+                            formatMac(mac);
 
                     if (!EMPTY_MAC.equals(detectedMac)) {
                         AgentLog.info(
@@ -74,12 +76,17 @@ public final class MacAddressProvider {
             );
         }
 
+        /*
+         * Отсутствие MAC не мешает работе агента.
+         *
+         * Идентичность установки определяется
+         * постоянным installationId.
+         */
         AgentLog.warn(
-                "Используется резервный MAC-адрес: "
-                        + FALLBACK_MAC
+                "MAC-адрес не определён; агент продолжит работу без него"
         );
 
-        return FALLBACK_MAC;
+        return null;
     }
 
     private static boolean isSuitable(
@@ -96,26 +103,38 @@ public final class MacAddressProvider {
     }
 
     private static String formatMac(byte[] mac) {
-        StringBuilder result = new StringBuilder();
+        StringBuilder result =
+                new StringBuilder();
 
-        for (int index = 0; index < mac.length; index++) {
+        for (int index = 0;
+             index < mac.length;
+             index++) {
+
             if (index > 0) {
                 result.append(':');
             }
 
             result.append(
-                    String.format("%02X", mac[index] & 0xFF)
+                    String.format(
+                            "%02X",
+                            mac[index] & 0xFF
+                    )
             );
         }
 
         return result.toString();
     }
 
-    private static String safeMessage(Exception exception) {
-        String message = exception.getMessage();
+    private static String safeMessage(
+            Exception exception) {
 
-        return message == null || message.isBlank()
-                ? exception.getClass().getSimpleName()
+        String message =
+                exception.getMessage();
+
+        return message == null
+                || message.isBlank()
+                ? exception.getClass()
+                .getSimpleName()
                 : message;
     }
 }

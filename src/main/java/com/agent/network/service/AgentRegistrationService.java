@@ -50,8 +50,11 @@ public class AgentRegistrationService {
             WebSocketClient client,
             ObjectMapper mapper
     ) {
-        this.client = client;
-        this.mapper = mapper;
+        this.client =
+                client;
+
+        this.mapper =
+                mapper;
     }
 
     public void sendRegistration(
@@ -82,10 +85,20 @@ public class AgentRegistrationService {
                     installationId.toString()
             );
 
-            message.put(
-                    "mac",
-                    macAddress
-            );
+            /*
+             * MAC является optional metadata.
+             *
+             * Если подходящий сетевой интерфейс
+             * не найден, поле вообще не отправляется.
+             */
+            if (macAddress != null
+                    && !macAddress.isBlank()) {
+
+                message.put(
+                        "mac",
+                        macAddress.strip()
+                );
+            }
 
             addAuthentication(
                     message,
@@ -141,7 +154,9 @@ public class AgentRegistrationService {
                             message
                     );
 
-            client.send(json);
+            client.send(
+                    json
+            );
 
             AgentLog.success(
                     "Регистрация агента отправлена: "
@@ -149,7 +164,11 @@ public class AgentRegistrationService {
                             + " (installationId="
                             + installationId
                             + ", mac="
-                            + macAddress
+                            + (
+                            message.containsKey("mac")
+                                    ? message.get("mac")
+                                    : "не передан"
+                    )
                             + ")"
             );
 
@@ -234,7 +253,8 @@ public class AgentRegistrationService {
 
         try {
             String hostName =
-                    InetAddress.getLocalHost()
+                    InetAddress
+                            .getLocalHost()
                             .getHostName();
 
             if (hostName != null

@@ -17,8 +17,8 @@ public class FileProgressService {
     private final ObjectMapper mapper;
 
     public FileProgressService(
-            WebSocketClient client) {
-
+            WebSocketClient client
+    ) {
         this(
                 client,
                 new ObjectMapper()
@@ -27,8 +27,8 @@ public class FileProgressService {
 
     public FileProgressService(
             WebSocketClient client,
-            ObjectMapper mapper) {
-
+            ObjectMapper mapper
+    ) {
         if (client == null) {
             throw new IllegalArgumentException(
                     "WebSocketClient не должен быть null"
@@ -41,19 +41,21 @@ public class FileProgressService {
             );
         }
 
-        this.client = client;
-        this.mapper = mapper;
+        this.client =
+                client;
+
+        this.mapper =
+                mapper;
     }
 
     public void sendFileProgress(
             String pcName,
-            String macAddress,
             String fileId,
             String fileName,
             long downloadedBytes,
             long totalBytes,
-            int percent) {
-
+            int percent
+    ) {
         try {
             Map<String, Object> message =
                     new HashMap<>();
@@ -62,24 +64,40 @@ public class FileProgressService {
                     "type",
                     AgentMessageTypes.FILE_PROGRESS
             );
-            message.put("pcName", pcName);
-            message.put("mac", macAddress);
-            message.put("fileId", fileId);
-            message.put("fileName", fileName);
+
+            message.put(
+                    "pcName",
+                    pcName
+            );
+
+            message.put(
+                    "fileId",
+                    fileId
+            );
+
+            message.put(
+                    "fileName",
+                    fileName
+            );
+
             message.put(
                     "downloadedBytes",
                     downloadedBytes
             );
+
             message.put(
                     "totalBytes",
                     totalBytes
             );
+
             message.put(
                     "percent",
                     percent
             );
 
-            send(message);
+            send(
+                    message
+            );
 
         } catch (AgentProtocolException e) {
             AgentLog.error(
@@ -94,10 +112,9 @@ public class FileProgressService {
 
     public void sendFileDownloadComplete(
             String pcName,
-            String macAddress,
             String fileId,
-            String fileName) {
-
+            String fileName
+    ) {
         try {
             Map<String, Object> message =
                     new HashMap<>();
@@ -106,12 +123,25 @@ public class FileProgressService {
                     "type",
                     AgentMessageTypes.FILE_DOWNLOAD_COMPLETE
             );
-            message.put("pcName", pcName);
-            message.put("mac", macAddress);
-            message.put("fileId", fileId);
-            message.put("fileName", fileName);
 
-            send(message);
+            message.put(
+                    "pcName",
+                    pcName
+            );
+
+            message.put(
+                    "fileId",
+                    fileId
+            );
+
+            message.put(
+                    "fileName",
+                    fileName
+            );
+
+            send(
+                    message
+            );
 
             AgentLog.success(
                     "Серверу отправлено завершение скачивания файла: "
@@ -130,8 +160,8 @@ public class FileProgressService {
     }
 
     private void send(
-            Map<String, Object> message) {
-
+            Map<String, Object> message
+    ) {
         if (!client.isOpen()) {
             throw new AgentProtocolException(
                     "WebSocket-соединение закрыто, файловое сообщение не отправлено"
@@ -140,9 +170,13 @@ public class FileProgressService {
 
         try {
             String json =
-                    mapper.writeValueAsString(message);
+                    mapper.writeValueAsString(
+                            message
+                    );
 
-            client.send(json);
+            client.send(
+                    json
+            );
 
         } catch (JsonProcessingException e) {
             throw new AgentProtocolException(
@@ -159,14 +193,15 @@ public class FileProgressService {
     }
 
     private String safeMessage(
-            Exception exception) {
-
+            Exception exception
+    ) {
         String message =
                 exception.getMessage();
 
         return message == null
                 || message.isBlank()
-                ? exception.getClass().getSimpleName()
+                ? exception.getClass()
+                .getSimpleName()
                 : message;
     }
 }

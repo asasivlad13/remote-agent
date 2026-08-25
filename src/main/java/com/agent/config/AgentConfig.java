@@ -1,13 +1,13 @@
 package com.agent.config;
 
 import com.agent.exception.AgentConfigurationException;
-import com.agent.network.service.MacAddressProvider;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
+import java.util.UUID;
 
 public class AgentConfig {
 
@@ -20,7 +20,7 @@ public class AgentConfig {
 
     private final boolean videoEnabled;
     private final String videoPublicUrl;
-    private final String videoStreamName;
+    private final String videoStreamBaseName;
 
     private final String gstLaunchPath;
     private final int gstreamerWebrtcPort;
@@ -29,96 +29,108 @@ public class AgentConfig {
     private final int gstreamerFps;
 
     private AgentConfig(Properties properties) {
-        this.wsUrl = getRequiredProperty(
-                properties,
-                "server.ws.url"
-        );
+        this.wsUrl =
+                getRequiredProperty(
+                        properties,
+                        "server.ws.url"
+                );
 
-        this.apiUrl = getRequiredProperty(
-                properties,
-                "server.api.url"
-        );
+        this.apiUrl =
+                getRequiredProperty(
+                        properties,
+                        "server.api.url"
+                );
 
-        this.authUrl = getRequiredProperty(
-                properties,
-                "server.auth.url"
-        );
+        this.authUrl =
+                getRequiredProperty(
+                        properties,
+                        "server.auth.url"
+                );
 
-        this.pcName = getRequiredProperty(
-                properties,
-                "pc.name"
-        );
+        this.pcName =
+                getRequiredProperty(
+                        properties,
+                        "pc.name"
+                );
 
-        this.username = getRequiredProperty(
-                properties,
-                "auth.username"
-        );
+        this.username =
+                getRequiredProperty(
+                        properties,
+                        "auth.username"
+                );
 
-        this.password = getRequiredProperty(
-                properties,
-                "auth.password"
-        );
+        this.password =
+                getRequiredProperty(
+                        properties,
+                        "auth.password"
+                );
 
-        this.videoEnabled = Boolean.parseBoolean(
+        this.videoEnabled =
+                Boolean.parseBoolean(
+                        properties.getProperty(
+                                "video.enabled",
+                                "true"
+                        )
+                );
+
+        this.videoPublicUrl =
                 properties.getProperty(
-                        "video.enabled",
-                        "true"
-                )
-        );
+                        "video.public.url",
+                        "http://127.0.0.1:8443"
+                );
 
-        this.videoPublicUrl = properties.getProperty(
-                "video.public.url",
-                "http://127.0.0.1:8443"
-        );
+        this.videoStreamBaseName =
+                properties.getProperty(
+                                "video.stream.name",
+                                "desktop"
+                        )
+                        .trim();
 
-        String baseStreamName = properties.getProperty(
-                "video.stream.name",
-                "desktop"
-        );
+        this.gstLaunchPath =
+                properties.getProperty(
+                        "gst.launch.path",
+                        "C:/gstreamer/1.0/msvc_x86_64/bin/gst-launch-1.0.exe"
+                );
 
-        String macSafe = MacAddressProvider.getMacAddress()
-                .replace(":", "")
-                .toLowerCase();
+        this.gstreamerWebrtcPort =
+                getPositiveIntProperty(
+                        properties,
+                        "gstreamer.webrtc.port",
+                        8443
+                );
 
-        this.videoStreamName =
-                baseStreamName + "_" + macSafe;
+        this.gstreamerWidth =
+                getPositiveIntProperty(
+                        properties,
+                        "gstreamer.width",
+                        1280
+                );
 
-        this.gstLaunchPath = properties.getProperty(
-                "gst.launch.path",
-                "C:/gstreamer/1.0/msvc_x86_64/bin/gst-launch-1.0.exe"
-        );
+        this.gstreamerHeight =
+                getPositiveIntProperty(
+                        properties,
+                        "gstreamer.height",
+                        720
+                );
 
-        this.gstreamerWebrtcPort = getPositiveIntProperty(
-                properties,
-                "gstreamer.webrtc.port",
-                8443
-        );
-
-        this.gstreamerWidth = getPositiveIntProperty(
-                properties,
-                "gstreamer.width",
-                1280
-        );
-
-        this.gstreamerHeight = getPositiveIntProperty(
-                properties,
-                "gstreamer.height",
-                720
-        );
-
-        this.gstreamerFps = getPositiveIntProperty(
-                properties,
-                "gstreamer.fps",
-                30
-        );
+        this.gstreamerFps =
+                getPositiveIntProperty(
+                        properties,
+                        "gstreamer.fps",
+                        30
+                );
     }
 
     public static AgentConfig load() {
-        Properties properties = new Properties();
+        Properties properties =
+                new Properties();
 
-        try (InputStream input = AgentConfig.class
-                .getClassLoader()
-                .getResourceAsStream("config.properties")) {
+        try (InputStream input =
+                     AgentConfig.class
+                             .getClassLoader()
+                             .getResourceAsStream(
+                                     "config.properties"
+                             )) {
 
             if (input == null) {
                 throw new AgentConfigurationException(
@@ -133,7 +145,9 @@ public class AgentConfig {
                     )
             );
 
-            return new AgentConfig(properties);
+            return new AgentConfig(
+                    properties
+            );
 
         } catch (AgentConfigurationException e) {
             throw e;
@@ -151,9 +165,13 @@ public class AgentConfig {
             String propertyName) {
 
         String value =
-                properties.getProperty(propertyName);
+                properties.getProperty(
+                        propertyName
+                );
 
-        if (value == null || value.isBlank()) {
+        if (value == null
+                || value.isBlank()) {
+
             throw new AgentConfigurationException(
                     "Не указан обязательный параметр конфигурации: "
                             + propertyName
@@ -168,13 +186,17 @@ public class AgentConfig {
             String propertyName,
             int defaultValue) {
 
-        String rawValue = properties.getProperty(
-                propertyName,
-                String.valueOf(defaultValue)
-        );
+        String rawValue =
+                properties.getProperty(
+                        propertyName,
+                        String.valueOf(defaultValue)
+                );
 
         try {
-            int value = Integer.parseInt(rawValue);
+            int value =
+                    Integer.parseInt(
+                            rawValue
+                    );
 
             if (value <= 0) {
                 throw new AgentConfigurationException(
@@ -229,8 +251,28 @@ public class AgentConfig {
         return videoPublicUrl;
     }
 
-    public String getVideoStreamName() {
-        return videoStreamName;
+    /*
+     * Имя видеопотока связано со стабильным
+     * installationId, а не с сетевым интерфейсом.
+     */
+    public String getVideoStreamName(
+            UUID installationId) {
+
+        if (installationId == null) {
+            throw new IllegalArgumentException(
+                    "Installation id не должен быть null"
+            );
+        }
+
+        String installationSafe =
+                installationId
+                        .toString()
+                        .replace("-", "")
+                        .toLowerCase();
+
+        return videoStreamBaseName
+                + "_"
+                + installationSafe;
     }
 
     public String getGstLaunchPath() {
