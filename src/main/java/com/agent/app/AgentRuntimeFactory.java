@@ -176,6 +176,9 @@ public class AgentRuntimeFactory {
                             deviceCredentialProvisioningService
                     );
 
+            // Видеопоток запускается только после подтверждения регистрации
+            // в AgentWebSocketClient.onMessage().
+
             AgentRegistrationService registrationService =
                     new AgentRegistrationService(
                             client
