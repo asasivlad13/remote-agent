@@ -27,6 +27,7 @@ public final class PcRenameIpcHandler implements Runnable {
     private final Path requestPath;
     private final Path processingPath;
     private final Path resultPath;
+    private final Path stopRequestPath;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     public PcRenameIpcHandler(
@@ -46,6 +47,7 @@ public final class PcRenameIpcHandler implements Runnable {
         this.requestPath = directory.resolve("pc-rename-request.json");
         this.processingPath = directory.resolve("pc-rename-processing.json");
         this.resultPath = directory.resolve("pc-rename-result.json");
+        this.stopRequestPath = directory.resolve("agent-stop-request.json");
     }
 
     public void stop() {
@@ -60,6 +62,10 @@ public final class PcRenameIpcHandler implements Runnable {
 
         while (running.get()) {
             try {
+                if (processStopRequest()) {
+                    return;
+                }
+
                 processRequest();
                 Thread.sleep(POLL_INTERVAL_MS);
             } catch (InterruptedException e) {
@@ -71,6 +77,19 @@ public final class PcRenameIpcHandler implements Runnable {
         }
 
         running.set(false);
+    }
+
+    private boolean processStopRequest() throws IOException {
+        if (!Files.exists(stopRequestPath)) {
+            return false;
+        }
+
+        Files.deleteIfExists(stopRequestPath);
+
+        AgentLog.info("Получена команда штатного завершения от Desktop GUI");
+        System.exit(0);
+
+        return true;
     }
 
     private void processRequest() throws IOException {

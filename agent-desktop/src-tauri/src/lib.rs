@@ -3,14 +3,19 @@ use serde_json::{json, Value};
 use std::env;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Child, Command};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::State;
+use tauri::{Manager, State};
 
 struct RenameState {
     lock: Mutex<()>,
+}
+
+#[derive(Default)]
+struct AgentProcessState {
+    child: Mutex<Option<Child>>,
 }
 
 fn agent_directory() -> Result<PathBuf, String> {
@@ -20,43 +25,158 @@ fn agent_directory() -> Result<PathBuf, String> {
     Ok(PathBuf::from(appdata).join("RemotePcAgent"))
 }
 
+fn agent_jar_path() -> Result<PathBuf, String> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("target")
+        .join("remote-agent-1.0-SNAPSHOT.jar");
+
+    if !path.is_file() {
+        return Err(format!("Не найден JAR Java Agent: {}", path.display()));
+    }
+
+    Ok(path)
+}
+
 fn is_agent_process_running(pid: u64) -> bool {
     if pid == 0 {
         return false;
     }
 
-    let filter = format!("PID eq {}", pid);
+    let script = format!(
+        "(Get-CimInstance Win32_Process -Filter 'ProcessId = {}' | Select-Object -ExpandProperty CommandLine)",
+        pid
+    );
 
-    let output = match Command::new("tasklist")
-        .args(["/FI", &filter, "/FO", "CSV", "/NH"])
+    let output = match Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .output()
     {
         Ok(output) if output.status.success() => output,
         _ => return false,
     };
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let command_line = String::from_utf8_lossy(&output.stdout);
 
-    stdout.lines().any(|line| {
-        let mut columns = line.split(',');
+    command_line.contains("remote-agent-1.0-SNAPSHOT.jar")
+        || command_line.contains("com.agent.AgentApplication")
+}
 
-        let process_name = columns
-            .next()
-            .unwrap_or("")
-            .trim()
-            .trim_matches('"');
+fn existing_agent_pid() -> Option<u64> {
+    let directory = agent_directory().ok()?;
+    let contents = fs::read_to_string(directory.join("agent-status.json")).ok()?;
+    let status: Value = serde_json::from_str(&contents).ok()?;
 
-        let process_id = columns
-            .next()
-            .unwrap_or("")
-            .trim()
-            .trim_matches('"');
+    if status["schemaVersion"].as_u64() != Some(1) {
+        return None;
+    }
 
-        let java_process = process_name.eq_ignore_ascii_case("java.exe")
-            || process_name.eq_ignore_ascii_case("javaw.exe");
+    let pid = status["processId"].as_u64()?;
 
-        java_process && process_id.parse::<u64>().ok() == Some(pid)
-    })
+    if is_agent_process_running(pid) {
+        Some(pid)
+    } else {
+        None
+    }
+}
+
+fn start_agent(state: &AgentProcessState) -> Result<(), String> {
+    let mut child_guard = state
+        .child
+        .lock()
+        .map_err(|_| "Не удалось получить блокировку процесса агента".to_string())?;
+
+    if let Some(child) = child_guard.as_mut() {
+        if child
+            .try_wait()
+            .map_err(|error| format!("Ошибка проверки Java Agent: {}", error))?
+            .is_none()
+        {
+            return Ok(());
+        }
+
+        *child_guard = None;
+    }
+
+    if let Some(pid) = existing_agent_pid() {
+        println!("Java Agent уже запущен, PID={}", pid);
+        return Ok(());
+    }
+
+    let jar_path = agent_jar_path()?;
+
+    let working_directory = jar_path
+        .parent()
+        .ok_or_else(|| "Не удалось определить каталог Java Agent".to_string())?;
+
+    let child = Command::new(r"C:\Program Files\Java\jdk-17\bin\javaw.exe")
+        .arg("-jar")
+        .arg(&jar_path)
+        .current_dir(working_directory)
+        .spawn()
+        .map_err(|error| format!("Не удалось запустить Java Agent: {}", error))?;
+
+    println!("Java Agent запущен, PID={}", child.id());
+
+    *child_guard = Some(child);
+
+    Ok(())
+}
+
+fn stop_agent(state: &AgentProcessState) {
+    let mut child_guard = match state.child.lock() {
+        Ok(guard) => guard,
+        Err(_) => return,
+    };
+
+    let Some(child) = child_guard.as_mut() else {
+        return;
+    };
+
+    let directory = match agent_directory() {
+        Ok(directory) => directory,
+        Err(_) => return,
+    };
+
+    if fs::create_dir_all(&directory).is_err() {
+        return;
+    }
+
+    let stop_path = directory.join("agent-stop-request.json");
+
+    if fs::write(&stop_path, "{}").is_err() {
+        return;
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                println!("Java Agent завершён: {}", status);
+                *child_guard = None;
+                return;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                println!("Ошибка ожидания Java Agent: {}", error);
+                break;
+            }
+        }
+
+        if Instant::now() >= deadline {
+            break;
+        }
+
+        thread::sleep(Duration::from_millis(200));
+    }
+
+    println!("Java Agent не завершился вовремя, выполняется принудительная остановка");
+
+    let _ = child.kill();
+    let _ = child.wait();
+
+    *child_guard = None;
 }
 
 #[tauri::command]
@@ -218,11 +338,27 @@ pub fn run() {
         .manage(RenameState {
             lock: Mutex::new(()),
         })
+        .manage(AgentProcessState::default())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             get_agent_status,
             rename_pc
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .setup(|app| {
+            let state = app.state::<AgentProcessState>();
+
+            if let Err(error) = start_agent(&state) {
+                eprintln!("Ошибка запуска Java Agent: {}", error);
+            }
+
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                let state = app_handle.state::<AgentProcessState>();
+                stop_agent(&state);
+            }
+        });
 }
