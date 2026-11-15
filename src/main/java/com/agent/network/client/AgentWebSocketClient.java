@@ -4,9 +4,12 @@ import com.agent.app.AgentRuntimeContext;
 import com.agent.app.AgentRuntimeFactory;
 import com.agent.auth.model.AgentAuthCredential;
 import com.agent.logging.AgentLog;
+import com.agent.status.AgentStatusStore;
 import com.agent.video.VideoStreamService;
+import com.agent.video.signalling.LocalWebRtcSignallingBridge;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.handshake.ServerHandshake;
 
@@ -24,10 +27,11 @@ public class AgentWebSocketClient extends WebSocketClient {
     private final AtomicBoolean registrationConfirmed = new AtomicBoolean(false);
     private final AtomicBoolean videoRequested = new AtomicBoolean(false);
     private final AtomicBoolean connectionUnavailableLogged = new AtomicBoolean(false);
-
-    // Все операции запуска/остановки согласованы с закрытием WebSocket.
     private final Object videoControlLock = new Object();
+    private final LocalWebRtcSignallingBridge signallingBridge;
     private volatile AgentRuntimeContext runtimeContext;
+    private final AgentStatusStore statusStore;
+    private volatile long registeredPcId = 0L;
 
     public AgentWebSocketClient(
             String serverUrl,
@@ -42,36 +46,42 @@ public class AgentWebSocketClient extends WebSocketClient {
 
         super(URI.create(serverUrl));
         this.videoStreamService = videoStreamService;
+        this.statusStore = new AgentStatusStore(pcName);
+        publishStatus();
         this.runtimeFactory = new AgentRuntimeFactory(
-                apiUrl,
-                pcName,
-                installationId,
-                macAddress,
-                authCredential,
-                webrtcUrl,
-                streamName,
-                videoStreamService
+                apiUrl, pcName, installationId, macAddress, authCredential,
+                webrtcUrl, streamName, videoStreamService
+        );
+
+        URI configuredVideoUri = URI.create(webrtcUrl);
+        int signallingPort = configuredVideoUri.getPort();
+        if (signallingPort <= 0) {
+            throw new IllegalArgumentException("Порт локального WebRTC signalling не задан");
+        }
+        this.signallingBridge = new LocalWebRtcSignallingBridge(
+                signallingPort,
+                this::forwardLocalSignallingToBackend
         );
     }
 
     @Override
     public void onOpen(ServerHandshake handshake) {
         connectionUnavailableLogged.set(false);
+        registeredPcId = 0L;
         synchronized (videoControlLock) {
             registrationConfirmed.set(false);
             videoRequested.set(false);
-            // На новом соединении видео не должно продолжаться без разрешения.
+            signallingBridge.closeAll();
             stopVideoLocked();
         }
+        publishStatus();
         AgentLog.success("Соединение с WebSocket-сервером установлено");
 
         try {
             runtimeContext = runtimeFactory.create(this);
             AgentLog.success("Рабочее окружение агента инициализировано");
         } catch (Exception e) {
-            AgentLog.error(
-                    "Не удалось инициализировать рабочее окружение агента: " + safeMessage(e), e
-            );
+            AgentLog.error("Не удалось инициализировать рабочее окружение агента: " + safeMessage(e), e);
             close();
         }
     }
@@ -91,7 +101,6 @@ public class AgentWebSocketClient extends WebSocketClient {
             AgentLog.warn("Получено некорректное WebSocket-сообщение");
             return;
         }
-
         if (json == null || !json.isObject()) {
             AgentLog.warn("Ожидался JSON-объект WebSocket-сообщения");
             return;
@@ -103,7 +112,6 @@ public class AgentWebSocketClient extends WebSocketClient {
                 close();
                 return;
             }
-
             JsonNode status = json.get("status");
             JsonNode pcId = json.get("pcId");
             if (status == null || !status.isTextual()
@@ -113,26 +121,100 @@ public class AgentWebSocketClient extends WebSocketClient {
                 AgentLog.warn("Сообщение до подтверждения регистрации проигнорировано");
                 return;
             }
-
-            // Не меняем существующее provisioning-обработку регистрации.
             context.handleMessage(message);
             synchronized (videoControlLock) {
                 if (!isOpen() || !registrationConfirmed.compareAndSet(false, true)) {
                     return;
                 }
                 videoRequested.set(false);
+                registeredPcId = pcId.asLong();
             }
+            publishStatus();
             AgentLog.success("Регистрация подтверждена; ожидаем разрешения на просмотр");
             return;
         }
 
         JsonNode type = json.get("type");
-        if (type != null && type.isTextual() && "video_control".equals(type.asText())) {
-            handleVideoControl(json);
+        if (type != null && type.isTextual()) {
+            switch (type.asText()) {
+                case "video_control" -> {
+                    handleVideoControl(json);
+                    return;
+                }
+                case "webrtc_signal_open", "webrtc_signal_send", "webrtc_signal_close" -> {
+                    handleSignallingCommand(json, type.asText());
+                    return;
+                }
+                default -> { /* Existing agent messages use existing dispatch. */ }
+            }
+        }
+        context.handleMessage(message);
+    }
+
+    private void handleSignallingCommand(JsonNode json, String type) {
+        JsonNode viewerNode = json.get("viewerId");
+        if (viewerNode == null || !viewerNode.isTextual()) {
+            AgentLog.warn("WebRTC signalling: отсутствует viewerId");
+            return;
+        }
+        String viewerId = viewerNode.asText();
+        if (viewerId.isBlank() || viewerId.length() > 128) {
+            AgentLog.warn("WebRTC signalling: некорректный viewerId");
             return;
         }
 
-        context.handleMessage(message);
+        synchronized (videoControlLock) {
+            if (!isOpen() || !registrationConfirmed.get()) {
+                return;
+            }
+            if ("webrtc_signal_close".equals(type)) {
+                signallingBridge.close(viewerId);
+                return;
+            }
+            if (!videoRequested.get() || videoStreamService == null || !videoStreamService.isRunning()) {
+                AgentLog.warn("WebRTC signalling отклонён: видеопоток не разрешён или не запущен");
+                return;
+            }
+            if ("webrtc_signal_open".equals(type)) {
+                signallingBridge.open(viewerId);
+                return;
+            }
+            JsonNode payload = json.get("payload");
+            if (payload == null || !payload.isObject()) {
+                AgentLog.warn("WebRTC signalling: payload должен быть JSON-объектом");
+                return;
+            }
+            String serialized = payload.toString();
+            if (serialized.length() > 131_072) {
+                AgentLog.warn("WebRTC signalling: превышен размер сообщения");
+                return;
+            }
+            signallingBridge.send(viewerId, serialized);
+        }
+    }
+
+    private void forwardLocalSignallingToBackend(String viewerId, String rawPayload) {
+        if (rawPayload == null || rawPayload.length() > 131_072) {
+            return;
+        }
+        synchronized (videoControlLock) {
+            if (!isOpen() || !registrationConfirmed.get() || !videoRequested.get()) {
+                return;
+            }
+            try {
+                JsonNode payload = messageMapper.readTree(rawPayload);
+                if (payload == null || !payload.isObject()) {
+                    return;
+                }
+                ObjectNode envelope = messageMapper.createObjectNode();
+                envelope.put("type", "webrtc_signal");
+                envelope.put("viewerId", viewerId);
+                envelope.set("payload", payload);
+                send(messageMapper.writeValueAsString(envelope));
+            } catch (Exception e) {
+                AgentLog.warn("Не удалось передать локальный WebRTC signalling в backend");
+            }
+        }
     }
 
     private void handleVideoControl(JsonNode json) {
@@ -141,38 +223,40 @@ public class AgentWebSocketClient extends WebSocketClient {
             AgentLog.warn("video_control отклонён: отсутствует строковое поле action");
             return;
         }
-
         String action = actionNode.asText();
         synchronized (videoControlLock) {
             if (!isOpen() || !registrationConfirmed.get()) {
                 return;
             }
-
             if ("start".equals(action)) {
                 videoRequested.set(true);
                 startVideoLocked();
+                publishStatus();
             } else if ("stop".equals(action)) {
                 videoRequested.set(false);
+                signallingBridge.closeAll();
                 stopVideoLocked();
+                publishStatus();
             } else {
                 AgentLog.warn("Неизвестная команда video_control: " + action);
             }
         }
     }
 
-    public boolean isRegistrationConfirmed() {
-        return registrationConfirmed.get();
+    public boolean isRegistrationConfirmed() { return registrationConfirmed.get(); }
+    public boolean isVideoRequested() { return videoRequested.get(); }
+
+    public void updatePcName(String pcName) {
+        statusStore.updatePcName(pcName);
+        publishStatus();
+        AgentLog.success("Название компьютера обновлено: " + pcName);
     }
 
-    public boolean isVideoRequested() {
-        return videoRequested.get();
-    }
-
-    // Вызывается watchdog. Проверка разрешения и запуск атомарны относительно stop.
     public void recoverVideoIfRequested() {
         synchronized (videoControlLock) {
             if (isOpen() && registrationConfirmed.get() && videoRequested.get()) {
                 startVideoLocked();
+                publishStatus();
             }
         }
     }
@@ -188,7 +272,6 @@ public class AgentWebSocketClient extends WebSocketClient {
             }
         } catch (Exception e) {
             AgentLog.error("Не удалось запустить видеопоток: " + safeMessage(e), e);
-            // videoRequested остаётся true: watchdog повторит попытку.
         }
     }
 
@@ -210,12 +293,12 @@ public class AgentWebSocketClient extends WebSocketClient {
         if (isConnectionRefused(reason)) {
             logServerUnavailableOnce();
         } else {
-            String closeReason = reason == null || reason.isBlank()
-                    ? "причина не указана" : reason;
+            String closeReason = reason == null || reason.isBlank() ? "причина не указана" : reason;
             AgentLog.warn("WebSocket-соединение закрыто: " + closeReason
                     + ", код: " + code + ", удалённое закрытие: " + remote);
         }
         shutdownRuntime();
+        publishStatus();
     }
 
     @Override
@@ -257,6 +340,8 @@ public class AgentWebSocketClient extends WebSocketClient {
         synchronized (videoControlLock) {
             videoRequested.set(false);
             registrationConfirmed.set(false);
+            registeredPcId = 0L;
+            signallingBridge.closeAll();
             stopVideoLocked();
         }
         AgentRuntimeContext context = runtimeContext;
@@ -266,12 +351,21 @@ public class AgentWebSocketClient extends WebSocketClient {
         }
     }
 
+    private void publishStatus() {
+        statusStore.publish(
+                isOpen(),
+                registrationConfirmed.get(),
+                registeredPcId,
+                videoRequested.get(),
+                videoStreamService != null && videoStreamService.isRunning()
+        );
+    }
+
     private String safeMessage(Exception exception) {
         if (exception == null) {
             return "неизвестная ошибка";
         }
         String message = exception.getMessage();
-        return message == null || message.isBlank()
-                ? exception.getClass().getSimpleName() : message;
+        return message == null || message.isBlank() ? exception.getClass().getSimpleName() : message;
     }
 }

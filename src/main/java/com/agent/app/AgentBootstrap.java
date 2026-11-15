@@ -1,3 +1,4 @@
+
 package com.agent.app;
 
 import com.agent.auth.model.AgentAuthCredential;
@@ -5,9 +6,11 @@ import com.agent.auth.service.AuthClient;
 import com.agent.config.AgentConfig;
 import com.agent.identity.DeviceCredentialStore;
 import com.agent.identity.InstallationIdProvider;
+import com.agent.ipc.PcRenameIpcHandler;
 import com.agent.logging.AgentLog;
 import com.agent.network.client.AgentWebSocketClient;
 import com.agent.network.service.MacAddressProvider;
+import com.agent.pc.service.PcRenameClient;
 import com.agent.video.VideoStreamService;
 import com.agent.video.service.GStreamerManager;
 
@@ -19,79 +22,72 @@ public class AgentBootstrap {
     public void start() {
         printHeader();
 
-        AgentConfig config =
-                AgentConfig.load();
+        AgentConfig config = AgentConfig.load();
 
-        UUID installationId =
-                resolveInstallationId();
+        UUID installationId = resolveInstallationId();
 
-        String videoStreamName =
-                config.getVideoStreamName(
-                        installationId
-                );
+        String videoStreamName = config.getVideoStreamName(installationId);
 
-        printConfig(
+        printConfig(config, videoStreamName);
+
+        String macAddress = resolveMacAddress();
+
+        DeviceCredentialStore credentialStore = new DeviceCredentialStore();
+
+        AgentAuthCredential authCredential = resolveAuthCredential(
+                config,
+                credentialStore
+        );
+
+        VideoStreamService videoStreamService = createVideoStreamService(
                 config,
                 videoStreamName
         );
 
-        String macAddress =
-                resolveMacAddress();
+        AgentWebSocketClient webSocketClient = createWebSocketClient(
+                config,
+                installationId,
+                macAddress,
+                authCredential,
+                videoStreamName,
+                videoStreamService
+        );
 
-        AgentAuthCredential authCredential =
-                resolveAuthCredential(
-                        config
-                );
+        PcRenameClient renameClient = new PcRenameClient(
+                config.getApiUrl(),
+                credentialStore,
+                installationId
+        );
 
-        VideoStreamService videoStreamService =
-                createVideoStreamService(
-                        config,
-                        videoStreamName
-                );
+        PcRenameIpcHandler pcRenameIpcHandler = new PcRenameIpcHandler(
+                renameClient,
+                webSocketClient
+        );
 
-        AgentWebSocketClient webSocketClient =
-                createWebSocketClient(
-                        config,
-                        installationId,
-                        macAddress,
-                        authCredential,
-                        videoStreamName,
-                        videoStreamService
-                );
-
-        AgentRuntime runtime =
-                new AgentRuntime(
-                        webSocketClient,
-                        videoStreamService
-                );
+        AgentRuntime runtime = new AgentRuntime(
+                webSocketClient,
+                videoStreamService,
+                pcRenameIpcHandler
+        );
 
         runtime.start();
     }
 
     private UUID resolveInstallationId() {
-        UUID installationId =
-                InstallationIdProvider
-                        .getInstallationId();
+        UUID installationId = InstallationIdProvider.getInstallationId();
 
         AgentLog.success(
-                "Идентификатор установки агента: "
-                        + installationId
+                "Идентификатор установки агента: " + installationId
         );
 
         return installationId;
     }
 
     private String resolveMacAddress() {
-        String macAddress =
-                MacAddressProvider
-                        .getMacAddress();
+        String macAddress = MacAddressProvider.getMacAddress();
 
         if (macAddress != null) {
-            AgentLog.success(
-                    "MAC-адрес определён: "
-                            + macAddress
-            );
-
+            AgentLog.success("MAC-адрес определён: " + macAddress);
         } else {
             AgentLog.info(
                     "MAC-адрес отсутствует; installationId используется как идентификатор установки"
@@ -101,55 +97,30 @@ public class AgentBootstrap {
         return macAddress;
     }
 
-    /*
-     * Если device credential уже был выдан этой
-     * установке и сохранён локально, пользовательский
-     * login больше не выполняется.
-     *
-     * Legacy JWT используется только как временный
-     * bootstrap для установки, у которой credential
-     * ещё отсутствует.
-     */
     private AgentAuthCredential resolveAuthCredential(
-            AgentConfig config
+            AgentConfig config,
+            DeviceCredentialStore credentialStore
     ) {
-        DeviceCredentialStore credentialStore =
-                new DeviceCredentialStore();
-
-        Optional<String> storedCredential =
-                credentialStore.load();
+        Optional<String> storedCredential = credentialStore.load();
 
         if (storedCredential.isPresent()) {
-            AgentLog.success(
-                    "Сохранённый device credential найден"
-            );
+            AgentLog.success("Сохранённый device credential найден");
+            AgentLog.info("Авторизация агента будет выполнена по device credential");
 
-            AgentLog.info(
-                    "Авторизация агента будет выполнена по device credential"
+            return AgentAuthCredential.deviceCredential(
+                    storedCredential.get()
             );
-
-            return AgentAuthCredential
-                    .deviceCredential(
-                            storedCredential.get()
-                    );
         }
 
         AgentLog.info(
                 "Device credential отсутствует, используется первичная legacy-авторизация"
         );
 
-        String token =
-                new AuthClient(config)
-                        .getToken();
+        String token = new AuthClient(config).getToken();
 
-        AgentLog.success(
-                "Токен первичной авторизации получен"
-        );
+        AgentLog.success("Токен первичной авторизации получен");
 
-        return AgentAuthCredential
-                .legacyJwt(
-                        token
-                );
+        return AgentAuthCredential.legacyJwt(token);
     }
 
     private VideoStreamService createVideoStreamService(
@@ -157,30 +128,22 @@ public class AgentBootstrap {
             String videoStreamName
     ) {
         if (!config.isVideoEnabled()) {
-            AgentLog.info(
-                    "Видеотрансляция отключена конфигурацией"
-            );
-
+            AgentLog.info("Видеотрансляция отключена конфигурацией");
             return null;
         }
 
-        GStreamerManager gstreamerManager =
-                new GStreamerManager(
-                        config.getGstLaunchPath(),
-                        config.getGstreamerWebrtcPort(),
-                        videoStreamName,
-                        config.getGstreamerWidth(),
-                        config.getGstreamerHeight(),
-                        config.getGstreamerFps()
-                );
-
-        AgentLog.info(
-                "Сервис видеотрансляции создан"
+        GStreamerManager gstreamerManager = new GStreamerManager(
+                config.getGstLaunchPath(),
+                config.getGstreamerWebrtcPort(),
+                videoStreamName,
+                config.getGstreamerWidth(),
+                config.getGstreamerHeight(),
+                config.getGstreamerFps()
         );
 
-        return new VideoStreamService(
-                gstreamerManager
-        );
+        AgentLog.info("Сервис видеотрансляции создан");
+
+        return new VideoStreamService(gstreamerManager);
     }
 
     private AgentWebSocketClient createWebSocketClient(
@@ -191,9 +154,7 @@ public class AgentBootstrap {
             String videoStreamName,
             VideoStreamService videoStreamService
     ) {
-        AgentLog.info(
-                "Создание WebSocket-клиента агента"
-        );
+        AgentLog.info("Создание WebSocket-клиента агента");
 
         return new AgentWebSocketClient(
                 config.getWsUrl(),
@@ -210,11 +171,7 @@ public class AgentBootstrap {
 
     private void printHeader() {
         AgentLog.separator();
-
-        AgentLog.raw(
-                "     Remote PC Agent v2.0"
-        );
-
+        AgentLog.raw("     Remote PC Agent v2.0");
         AgentLog.separator();
     }
 
@@ -222,60 +179,21 @@ public class AgentBootstrap {
             AgentConfig config,
             String videoStreamName
     ) {
-        AgentLog.success(
-                "Конфигурация загружена"
-        );
-
-        AgentLog.info(
-                "Server WS: "
-                        + config.getWsUrl()
-        );
-
-        AgentLog.info(
-                "Server API: "
-                        + config.getApiUrl()
-        );
-
-        AgentLog.info(
-                "PC name: "
-                        + config.getPcName()
-        );
-
-        AgentLog.info(
-                "Video enabled: "
-                        + config.isVideoEnabled()
-        );
-
-        AgentLog.info(
-                "Video public URL: "
-                        + config.getVideoPublicUrl()
-        );
-
-        AgentLog.info(
-                "Video stream name: "
-                        + videoStreamName
-        );
-
-        AgentLog.info(
-                "gst-launch path: "
-                        + config.getGstLaunchPath()
-        );
-
-        AgentLog.info(
-                "GStreamer WebRTC port: "
-                        + config.getGstreamerWebrtcPort()
-        );
-
+        AgentLog.success("Конфигурация загружена");
+        AgentLog.info("Server WS: " + config.getWsUrl());
+        AgentLog.info("Server API: " + config.getApiUrl());
+        AgentLog.info("PC name: " + config.getPcName());
+        AgentLog.info("Video enabled: " + config.isVideoEnabled());
+        AgentLog.info("Video public URL: " + config.getVideoPublicUrl());
+        AgentLog.info("Video stream name: " + videoStreamName);
+        AgentLog.info("gst-launch path: " + config.getGstLaunchPath());
+        AgentLog.info("GStreamer WebRTC port: " + config.getGstreamerWebrtcPort());
         AgentLog.info(
                 "GStreamer resolution: "
                         + config.getGstreamerWidth()
                         + "x"
                         + config.getGstreamerHeight()
         );
-
-        AgentLog.info(
-                "GStreamer FPS: "
-                        + config.getGstreamerFps()
-        );
+        AgentLog.info("GStreamer FPS: " + config.getGstreamerFps());
     }
 }

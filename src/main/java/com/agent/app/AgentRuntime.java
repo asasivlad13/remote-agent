@@ -1,6 +1,8 @@
+
 package com.agent.app;
 
 import com.agent.exception.VideoStreamException;
+import com.agent.ipc.PcRenameIpcHandler;
 import com.agent.logging.AgentLog;
 import com.agent.network.client.AgentWebSocketClient;
 import com.agent.video.VideoStreamService;
@@ -16,25 +18,32 @@ public class AgentRuntime {
 
     private final AgentWebSocketClient webSocketClient;
     private final VideoStreamService videoStreamService;
+    private final PcRenameIpcHandler pcRenameIpcHandler;
     private final AtomicBoolean shutdownStarted = new AtomicBoolean(false);
     private final CountDownLatch shutdownSignal = new CountDownLatch(1);
 
     private Thread reconnectThread;
+    private Thread pcRenameThread;
     private long nextVideoRetryNanos = 0L;
 
     public AgentRuntime(
             AgentWebSocketClient webSocketClient,
-            VideoStreamService videoStreamService) {
+            VideoStreamService videoStreamService,
+            PcRenameIpcHandler pcRenameIpcHandler) {
         if (webSocketClient == null) {
             throw new IllegalArgumentException("WebSocket client must not be null");
         }
+        if (pcRenameIpcHandler == null) {
+            throw new IllegalArgumentException("PC rename IPC handler must not be null");
+        }
         this.webSocketClient = webSocketClient;
         this.videoStreamService = videoStreamService;
+        this.pcRenameIpcHandler = pcRenameIpcHandler;
     }
 
     public void start() {
         registerShutdownHook();
-        // Регистрация теперь не включает видеозахват.
+        startPcRenameHandler();
         webSocketClient.connect();
         startReconnectMonitor();
         AgentLog.info("Процесс агента запущен");
@@ -48,6 +57,10 @@ public class AgentRuntime {
         }
         AgentLog.info("Завершение работы агента");
         try {
+            pcRenameIpcHandler.stop();
+            if (pcRenameThread != null) {
+                pcRenameThread.interrupt();
+            }
             if (reconnectThread != null) {
                 reconnectThread.interrupt();
             }
@@ -59,8 +72,21 @@ public class AgentRuntime {
         }
     }
 
+    private void startPcRenameHandler() {
+        pcRenameThread = new Thread(
+                pcRenameIpcHandler,
+                "agent-pc-rename-ipc"
+        );
+        pcRenameThread.setDaemon(true);
+        pcRenameThread.start();
+        AgentLog.info("IPC переименования компьютера запущен");
+    }
+
     private void startReconnectMonitor() {
-        reconnectThread = new Thread(this::monitorConnection, "agent-reconnect-monitor");
+        reconnectThread = new Thread(
+                this::monitorConnection,
+                "agent-reconnect-monitor"
+        );
         reconnectThread.setDaemon(true);
         reconnectThread.start();
         AgentLog.info("Контроль WebSocket и видеопотока включён (период: "
@@ -120,8 +146,6 @@ public class AgentRuntime {
         nextVideoRetryNanos = now + TimeUnit.SECONDS.toNanos(VIDEO_RETRY_INTERVAL_SECONDS);
 
         AgentLog.warn("Видеопоток неожиданно остановился; выполняется восстановление");
-        // Внутри клиента разрешение проверяется повторно под общей блокировкой
-        // с video_control: stop. Это исключает запоздавший рестарт watchdog.
         webSocketClient.recoverVideoIfRequested();
 
         if (videoStreamService.isRunning()) {

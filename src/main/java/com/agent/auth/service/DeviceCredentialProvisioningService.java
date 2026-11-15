@@ -58,19 +58,10 @@ public class DeviceCredentialProvisioningService {
             );
         }
 
-        /*
-         * Установка, уже использующая device credential,
-         * не нуждается в повторной выдаче секрета.
-         */
         if (authCredential.isDeviceCredential()) {
             return;
         }
 
-        /*
-         * Один WebSocket-сеанс не должен несколько раз
-         * выпускать или ротировать один credential при
-         * повторном status=registered.
-         */
         if (!provisioningStarted.compareAndSet(
                 false,
                 true
@@ -88,11 +79,7 @@ public class DeviceCredentialProvisioningService {
             );
 
         } catch (RuntimeException e) {
-            /*
-             * Если provisioning завершился ошибкой,
-             * повторное серверное подтверждение сможет
-             * инициировать ещё одну попытку.
-             */
+
             provisioningStarted.set(
                     false
             );

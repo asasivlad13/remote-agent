@@ -69,7 +69,7 @@ public class GStreamerPipelineBuilder {
         command.add("meta=meta,name=" + streamName);
 
         command.add("run-signalling-server=true");
-        command.add("signalling-server-host=0.0.0.0");
+        command.add("signalling-server-host=127.0.0.1");
         command.add("signalling-server-port=" + webrtcPort);
 
         command.add("stun-server=stun://stun.l.google.com:19302");
