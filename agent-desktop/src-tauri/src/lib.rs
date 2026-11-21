@@ -1,9 +1,9 @@
-
 use serde_json::{json, Value};
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Child, Command};
+use std::os::windows::process::CommandExt;
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -50,6 +50,7 @@ fn is_agent_process_running(pid: u64) -> bool {
 
     let output = match Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .creation_flags(0x08000000)
         .output()
     {
         Ok(output) if output.status.success() => output,
