@@ -102,6 +102,11 @@ public class AgentRuntime {
                 if (shutdownStarted.get()) {
                     break;
                 }
+                if (webSocketClient.isRegistrationRejected()) {
+                    AgentLog.warn("Переподключение остановлено: сервер отклонил регистрацию. Необходим повторный вход в аккаунт");
+                    break;
+                }
+
                 if (webSocketClient.isOpen()) {
                     monitorVideo();
                     continue;

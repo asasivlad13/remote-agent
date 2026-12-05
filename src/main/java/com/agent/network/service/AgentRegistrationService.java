@@ -100,10 +100,7 @@ public class AgentRegistrationService {
                 );
             }
 
-            addAuthentication(
-                    message,
-                    authCredential
-            );
+            addAuthentication(message, authCredential.snapshot());
 
             message.put(
                     "deviceName",

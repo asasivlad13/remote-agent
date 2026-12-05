@@ -31,10 +31,11 @@ import java.util.UUID;
 public class AgentRuntimeFactory {
 
     private final String apiUrl;
-    private final String pcName;
+    private volatile String pcName;
     private final UUID installationId;
     private final String macAddress;
     private final AgentAuthCredential authCredential;
+    private final DeviceCredentialStore credentialStore;
     private final String webrtcUrl;
     private final String streamName;
     private final VideoStreamService videoStreamService;
@@ -45,6 +46,7 @@ public class AgentRuntimeFactory {
             UUID installationId,
             String macAddress,
             AgentAuthCredential authCredential,
+            DeviceCredentialStore credentialStore,
             String webrtcUrl,
             String streamName,
             VideoStreamService videoStreamService
@@ -64,6 +66,8 @@ public class AgentRuntimeFactory {
         this.authCredential =
                 authCredential;
 
+        this.credentialStore = credentialStore;
+
         this.webrtcUrl =
                 webrtcUrl;
 
@@ -72,6 +76,10 @@ public class AgentRuntimeFactory {
 
         this.videoStreamService =
                 videoStreamService;
+    }
+
+    public void updatePcName(String pcName) {
+        this.pcName = pcName;
     }
 
     public AgentRuntimeContext create(
@@ -165,7 +173,7 @@ public class AgentRuntimeFactory {
                             new DeviceCredentialClient(
                                     apiUrl
                             ),
-                            new DeviceCredentialStore()
+                            credentialStore
                     );
 
             AgentMessageHandler messageHandler =

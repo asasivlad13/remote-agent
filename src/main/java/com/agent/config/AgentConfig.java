@@ -13,10 +13,7 @@ public class AgentConfig {
 
     private final String wsUrl;
     private final String apiUrl;
-    private final String authUrl;
     private final String pcName;
-    private final String username;
-    private final String password;
 
     private final boolean videoEnabled;
     private final String videoPublicUrl;
@@ -41,31 +38,12 @@ public class AgentConfig {
                         "server.api.url"
                 );
 
-        this.authUrl =
-                getRequiredProperty(
-                        properties,
-                        "server.auth.url"
-                );
 
-        this.pcName =
-                getRequiredProperty(
-                        properties,
-                        "pc.name"
-                );
+this.pcName = System.getenv().getOrDefault("COMPUTERNAME", "Windows-PC");
 
-        this.username =
-                getRequiredProperty(
-                        properties,
-                        "auth.username"
-                );
 
-        this.password =
-                getRequiredProperty(
-                        properties,
-                        "auth.password"
-                );
 
-        this.videoEnabled =
+this.videoEnabled =
                 Boolean.parseBoolean(
                         properties.getProperty(
                                 "video.enabled",
@@ -87,9 +65,12 @@ public class AgentConfig {
                         .trim();
 
         this.gstLaunchPath =
-                properties.getProperty(
-                        "gst.launch.path",
-                        "C:/gstreamer/1.0/msvc_x86_64/bin/gst-launch-1.0.exe"
+                System.getenv().getOrDefault(
+                        "GST_LAUNCH_PATH",
+                        properties.getProperty(
+                                "gst.launch.path",
+                                "gst-launch-1.0.exe"
+                        )
                 );
 
         this.gstreamerWebrtcPort =
@@ -227,23 +208,14 @@ public class AgentConfig {
         return apiUrl;
     }
 
-    public String getAuthUrl() {
-        return authUrl;
-    }
 
-    public String getPcName() {
+public String getPcName() {
         return pcName;
     }
 
-    public String getUsername() {
-        return username;
-    }
 
-    public String getPassword() {
-        return password;
-    }
 
-    public boolean isVideoEnabled() {
+public boolean isVideoEnabled() {
         return videoEnabled;
     }
 

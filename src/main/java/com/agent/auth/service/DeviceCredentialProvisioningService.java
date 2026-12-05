@@ -136,9 +136,9 @@ public class DeviceCredentialProvisioningService {
             );
         }
 
-        credentialStore.save(
-                credential
-        );
+        credentialStore.save(credential);
+
+        authCredential.switchToDeviceCredential(credential);
 
         AgentLog.success(
                 "Device credential сохранён локально для следующих запусков агента"

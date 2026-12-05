@@ -8,12 +8,14 @@ import {
     CircleAlert,
     Info,
     LayoutDashboard,
+    LogOut,
     Monitor,
     Settings2,
     Video,
     Wifi,
     WifiOff,
 } from "lucide-react";
+import AuthScreen from "./AuthScreen";
 import "./App.css";
 
 type Page = "home" | "settings" | "about";
@@ -24,6 +26,7 @@ type AgentStatus = {
     pcId: number | null;
     websocketConnected: boolean;
     registrationConfirmed: boolean;
+    registrationError: string | null;
     videoRequested: boolean;
     videoRunning: boolean;
     processId: number | null;
@@ -41,6 +44,7 @@ const emptyStatus: AgentStatus = {
     pcId: null,
     websocketConnected: false,
     registrationConfirmed: false,
+    registrationError: null,
     videoRequested: false,
     videoRunning: false,
     processId: null,
@@ -87,6 +91,9 @@ function Detail({
 }
 
 export default function App() {
+    const [accountEmail, setAccountEmail] = useState<string | null>(null);
+    const [loggingOut, setLoggingOut] = useState(false);
+    const [logoutError, setLogoutError] = useState("");
     const [page, setPage] = useState<Page>("home");
     const [status, setStatus] = useState<AgentStatus>(emptyStatus);
     const [loading, setLoading] = useState(true);
@@ -97,6 +104,8 @@ export default function App() {
     const [renameError, setRenameError] = useState(false);
 
     useEffect(() => {
+        if (!accountEmail) return;
+
         let active = true;
 
         const refresh = async () => {
@@ -129,13 +138,50 @@ export default function App() {
             active = false;
             window.clearInterval(timer);
         };
-    }, []);
+    }, [accountEmail]);
 
     useEffect(() => {
         if (!renaming) {
             setComputerNameInput(status.pcName ?? "");
         }
     }, [status.pcName, renaming]);
+
+    const handleLogout = async () => {
+        if (loggingOut || renaming) return;
+
+        setLoggingOut(true);
+        setLogoutError("");
+
+        try {
+            await invoke("stop_agent_command");
+
+            const currentStatus = await invoke<AgentStatus>("get_agent_status");
+
+            if (currentStatus.available) {
+                throw new Error("Не удалось остановить агент");
+            }
+
+            setStatus(emptyStatus);
+            setPage("home");
+            setComputerNameInput("");
+            setRenameMessage("");
+            setRenameError(false);
+            setReadError(false);
+            setLoading(true);
+            setAccountEmail(null);
+        } catch (error) {
+            setLogoutError(
+                typeof error === "string"
+                    ? error
+                    : error instanceof Error
+                        ? error.message
+                        : "Не удалось выйти из аккаунта"
+            );
+        } finally {
+            setLoggingOut(false);
+        }
+    };
+
 
     const running = status.available;
     const connected = running && status.websocketConnected;
@@ -152,7 +198,9 @@ export default function App() {
             ? String(status.pcId)
             : "—";
 
-    const connectionLabel = loading
+    const connectionLabel = status.registrationError
+        ? "Регистрация отклонена"
+        : loading
         ? "Проверка подключения"
         : readError
             ? "Ошибка получения состояния"
@@ -216,6 +264,19 @@ export default function App() {
         }
     };
 
+    if (!accountEmail) {
+        return (
+            <AuthScreen
+                onAuthenticated={(email) => {
+                    setStatus(emptyStatus);
+                    setLoading(true);
+                    setAccountEmail(email);
+                }}
+            />
+        );
+    }
+
+
     return (
         <div className="flex h-screen min-h-[480px] overflow-hidden bg-[#f5f7fb] text-slate-800">
             <aside className="flex w-[190px] shrink-0 flex-col border-r border-slate-200 bg-white">
@@ -254,6 +315,34 @@ export default function App() {
                 </nav>
 
                 <div className="mt-auto px-4 pb-5">
+                    <div className="mb-4 border-t border-slate-100 pt-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                            Аккаунт
+                        </p>
+
+                        <p
+                            title={accountEmail}
+                            className="mt-2 truncate text-xs font-semibold text-slate-700"
+                        >
+                            {accountEmail}
+                        </p>
+
+                        <button
+                            type="button"
+                            disabled={loggingOut || renaming}
+                            onClick={() => void handleLogout()}
+                            className="mt-3 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                        >
+                            <LogOut size={17} />
+                            {loggingOut ? "Выход..." : "Выйти из аккаунта"}
+                        </button>
+
+                        {logoutError && (
+                            <p role="alert" className="mt-2 break-words text-xs text-red-600">
+                                {logoutError}
+                            </p>
+                        )}
+                    </div>
                     <div className="flex items-start gap-2 rounded-xl bg-slate-50 p-3">
                         {registered ? (
                             <CheckCircle2
@@ -347,6 +436,45 @@ export default function App() {
                                 </div>
                             </Card>
 
+                            {status.registrationError && (
+                                <div
+                                    role="alert"
+                                    className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-red-700"
+                                >
+                                    <CircleAlert
+                                        size={22}
+                                        className="mt-0.5 shrink-0"
+                                    />
+
+                                    <div>
+                                        <p className="text-sm font-bold">
+                                            Не удалось зарегистрировать компьютер
+                                        </p>
+
+                                        <p className="mt-1 text-xs leading-5">
+                                            {status.registrationError}
+                                        </p>
+
+                                        <p className="mt-2 text-xs leading-5">
+                                            Проверьте принадлежность устройства
+                                            вашему аккаунту.
+                                        </p>
+
+                                        <button
+                                            type="button"
+                                            disabled={loggingOut || renaming}
+                                            onClick={() => void handleLogout()}
+                                            className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                        >
+                                            {loggingOut
+                                                ? "Выход..."
+                                                : "Вернуться ко входу"}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <Card>
                                     <div className="flex items-center gap-2 text-slate-500">
@@ -414,13 +542,13 @@ export default function App() {
                                     type="text"
                                     maxLength={100}
                                     value={computerNameInput}
-                                    disabled={!registered || renaming}
+                                    disabled={!registered || renaming || loggingOut}
                                     onChange={(event) => {
                                         setComputerNameInput(event.target.value);
                                         setRenameMessage("");
                                     }}
                                     onKeyDown={(event) => {
-                                        if (event.key === "Enter" && !renaming) {
+                                        if (event.key === "Enter" && !renaming && !loggingOut && registered) {
                                             void handleRename();
                                         }
                                     }}
@@ -431,7 +559,7 @@ export default function App() {
                                 <button
                                     type="button"
                                     onClick={() => void handleRename()}
-                                    disabled={!registered || renaming || !computerNameInput.trim()}
+                                    disabled={!registered || renaming || loggingOut || !computerNameInput.trim()}
                                     className="mt-4 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
                                 >
                                     {renaming ? "Сохранение..." : "Сохранить"}

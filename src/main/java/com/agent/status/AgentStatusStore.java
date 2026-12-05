@@ -18,6 +18,7 @@ public final class AgentStatusStore {
     private final ObjectMapper mapper = new ObjectMapper();
     private final Path statusPath;
     private String pcName;
+    private String registrationError;
     private boolean errorLogged;
 
     public AgentStatusStore(String pcName) {
@@ -36,6 +37,10 @@ public final class AgentStatusStore {
         this.pcName = pcName.trim();
     }
 
+    public synchronized void updateRegistrationError(String registrationError) {
+        this.registrationError = registrationError;
+    }
+
     public synchronized void publish(boolean websocketConnected, boolean registered,
                                      long pcId, boolean videoRequested, boolean videoRunning) {
         try {
@@ -46,6 +51,7 @@ public final class AgentStatusStore {
             state.put("pcId", registered && pcId > 0 ? pcId : null);
             state.put("websocketConnected", websocketConnected);
             state.put("registrationConfirmed", registered);
+            state.put("registrationError", registrationError);
             state.put("videoRequested", videoRequested);
             state.put("videoRunning", videoRunning);
             state.put("processId", ProcessHandle.current().pid());

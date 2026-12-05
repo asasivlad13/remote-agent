@@ -2,7 +2,7 @@
 package com.agent.app;
 
 import com.agent.auth.model.AgentAuthCredential;
-import com.agent.auth.service.AuthClient;
+import com.agent.exception.AgentAuthenticationException;
 import com.agent.config.AgentConfig;
 import com.agent.identity.DeviceCredentialStore;
 import com.agent.identity.InstallationIdProvider;
@@ -14,7 +14,10 @@ import com.agent.pc.service.PcRenameClient;
 import com.agent.video.VideoStreamService;
 import com.agent.video.service.GStreamerManager;
 
-import java.util.Optional;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 public class AgentBootstrap {
@@ -34,10 +37,7 @@ public class AgentBootstrap {
 
         DeviceCredentialStore credentialStore = new DeviceCredentialStore();
 
-        AgentAuthCredential authCredential = resolveAuthCredential(
-                config,
-                credentialStore
-        );
+        AgentAuthCredential authCredential = resolveAuthCredential();
 
         VideoStreamService videoStreamService = createVideoStreamService(
                 config,
@@ -49,6 +49,7 @@ public class AgentBootstrap {
                 installationId,
                 macAddress,
                 authCredential,
+                credentialStore,
                 videoStreamName,
                 videoStreamService
         );
@@ -97,30 +98,33 @@ public class AgentBootstrap {
         return macAddress;
     }
 
-    private AgentAuthCredential resolveAuthCredential(
-            AgentConfig config,
-            DeviceCredentialStore credentialStore
-    ) {
-        Optional<String> storedCredential = credentialStore.load();
+    private AgentAuthCredential resolveAuthCredential() {
+        try {
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(
+                            System.in,
+                            StandardCharsets.UTF_8
+                    )
+            );
 
-        if (storedCredential.isPresent()) {
-            AgentLog.success("Сохранённый device credential найден");
-            AgentLog.info("Авторизация агента будет выполнена по device credential");
+            String token = reader.readLine();
 
-            return AgentAuthCredential.deviceCredential(
-                    storedCredential.get()
+            if (token == null || token.isBlank()) {
+                throw new AgentAuthenticationException(
+                        "Не получен токен авторизации от Desktop GUI"
+                );
+            }
+
+            AgentLog.success("Токен авторизации получен от Desktop GUI");
+
+            return AgentAuthCredential.legacyJwt(token);
+
+        } catch (IOException e) {
+            throw new AgentAuthenticationException(
+                    "Не удалось получить токен авторизации",
+                    e
             );
         }
-
-        AgentLog.info(
-                "Device credential отсутствует, используется первичная legacy-авторизация"
-        );
-
-        String token = new AuthClient(config).getToken();
-
-        AgentLog.success("Токен первичной авторизации получен");
-
-        return AgentAuthCredential.legacyJwt(token);
     }
 
     private VideoStreamService createVideoStreamService(
@@ -151,6 +155,7 @@ public class AgentBootstrap {
             UUID installationId,
             String macAddress,
             AgentAuthCredential authCredential,
+            DeviceCredentialStore credentialStore,
             String videoStreamName,
             VideoStreamService videoStreamService
     ) {
@@ -163,6 +168,7 @@ public class AgentBootstrap {
                 installationId,
                 macAddress,
                 authCredential,
+                credentialStore,
                 config.getVideoPublicUrl(),
                 videoStreamName,
                 videoStreamService

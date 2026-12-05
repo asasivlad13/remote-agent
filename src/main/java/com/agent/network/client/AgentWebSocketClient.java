@@ -3,6 +3,7 @@ package com.agent.network.client;
 import com.agent.app.AgentRuntimeContext;
 import com.agent.app.AgentRuntimeFactory;
 import com.agent.auth.model.AgentAuthCredential;
+import com.agent.identity.DeviceCredentialStore;
 import com.agent.logging.AgentLog;
 import com.agent.status.AgentStatusStore;
 import com.agent.video.VideoStreamService;
@@ -25,6 +26,7 @@ public class AgentWebSocketClient extends WebSocketClient {
     private final VideoStreamService videoStreamService;
     private final ObjectMapper messageMapper = new ObjectMapper();
     private final AtomicBoolean registrationConfirmed = new AtomicBoolean(false);
+    private final AtomicBoolean registrationRejected = new AtomicBoolean(false);
     private final AtomicBoolean videoRequested = new AtomicBoolean(false);
     private final AtomicBoolean connectionUnavailableLogged = new AtomicBoolean(false);
     private final Object videoControlLock = new Object();
@@ -40,6 +42,7 @@ public class AgentWebSocketClient extends WebSocketClient {
             UUID installationId,
             String macAddress,
             AgentAuthCredential authCredential,
+            DeviceCredentialStore credentialStore,
             String webrtcUrl,
             String streamName,
             VideoStreamService videoStreamService) {
@@ -49,7 +52,7 @@ public class AgentWebSocketClient extends WebSocketClient {
         this.statusStore = new AgentStatusStore(pcName);
         publishStatus();
         this.runtimeFactory = new AgentRuntimeFactory(
-                apiUrl, pcName, installationId, macAddress, authCredential,
+                apiUrl, pcName, installationId, macAddress, authCredential, credentialStore,
                 webrtcUrl, streamName, videoStreamService
         );
 
@@ -108,7 +111,26 @@ public class AgentWebSocketClient extends WebSocketClient {
 
         if (!registrationConfirmed.get()) {
             if (json.has("error")) {
-                AgentLog.warn("Сервер отклонил регистрацию агента");
+                String serverError = json.get("error").asText();
+
+                String registrationError = switch (serverError) {
+                    case "Installation belongs to another user" ->
+                            "Компьютер уже привязан к другому аккаунту";
+                    case "Invalid agent credentials" ->
+                            "Сервер отклонил авторизацию компьютера";
+                    case "Device installation not found" ->
+                            "Устройство не найдено на сервере";
+                    case "Device credential does not match installation" ->
+                            "Учётные данные не соответствуют устройству";
+                    default ->
+                            "Сервер отклонил регистрацию компьютера: " + serverError;
+                };
+
+                registrationRejected.set(true);
+                statusStore.updateRegistrationError(registrationError);
+                publishStatus();
+
+                AgentLog.warn(registrationError);
                 close();
                 return;
             }
@@ -128,6 +150,16 @@ public class AgentWebSocketClient extends WebSocketClient {
                 }
                 videoRequested.set(false);
                 registeredPcId = pcId.asLong();
+                statusStore.updateRegistrationError(null);
+
+                JsonNode registeredName = json.get("pcName");
+
+                if (registeredName != null
+                        && registeredName.isTextual()
+                        && !registeredName.asText().isBlank()
+                        && registeredName.asText().trim().length() <= 100) {
+                    updatePcName(registeredName.asText().trim());
+                }
             }
             publishStatus();
             AgentLog.success("Регистрация подтверждена; ожидаем разрешения на просмотр");
@@ -244,10 +276,12 @@ public class AgentWebSocketClient extends WebSocketClient {
     }
 
     public boolean isRegistrationConfirmed() { return registrationConfirmed.get(); }
+    public boolean isRegistrationRejected() { return registrationRejected.get(); }
     public boolean isVideoRequested() { return videoRequested.get(); }
 
     public void updatePcName(String pcName) {
         statusStore.updatePcName(pcName);
+        runtimeFactory.updatePcName(pcName);
         publishStatus();
         AgentLog.success("Название компьютера обновлено: " + pcName);
     }
