@@ -2,12 +2,9 @@ package com.agent.control.service;
 
 import com.agent.command.CommandHandler;
 import com.agent.command.handler.FileCancelHandler;
-import com.agent.command.handler.FileChunkHandler;
 import com.agent.command.handler.FileDownloadHandler;
-import com.agent.command.handler.FileEndHandler;
 import com.agent.command.handler.FilePauseHandler;
 import com.agent.command.handler.FileResumeHandler;
-import com.agent.command.handler.FileStartHandler;
 import com.agent.command.handler.GamepadConnectHandler;
 import com.agent.command.handler.GamepadDisconnectHandler;
 import com.agent.command.handler.GamepadStateHandler;
@@ -79,15 +76,6 @@ public class CommandDispatcher {
                                 powerControlService
                         ),
 
-                        new FileStartHandler(
-                                fileCommandService
-                        ),
-                        new FileChunkHandler(
-                                fileCommandService
-                        ),
-                        new FileEndHandler(
-                                fileCommandService
-                        ),
                         new FileDownloadHandler(
                                 fileCommandService
                         ),

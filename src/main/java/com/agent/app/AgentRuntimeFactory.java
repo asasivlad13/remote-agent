@@ -12,7 +12,6 @@ import com.agent.control.service.PowerControlService;
 import com.agent.exception.AgentInitializationException;
 import com.agent.file.service.FileDownloadManager;
 import com.agent.file.service.FileProgressService;
-import com.agent.file.service.FileTransferManager;
 import com.agent.file.service.RemoteFileBrowserService;
 import com.agent.gamepad.service.VirtualGamepadService;
 import com.agent.identity.DeviceCredentialStore;
@@ -123,11 +122,11 @@ public class AgentRuntimeFactory {
 
             FileDownloadManager fileDownloadManager =
                     new FileDownloadManager(
-                            0
+                            0,
+                            apiUrl,
+                            credentialStore,
+                            installationId
                     );
-
-            FileTransferManager fileTransferManager =
-                    new FileTransferManager();
 
             FileProgressService fileProgressService =
                     new FileProgressService(
@@ -141,7 +140,6 @@ public class AgentRuntimeFactory {
 
             FileCommandService fileCommandService =
                     new FileCommandService(
-                            fileTransferManager,
                             fileDownloadManager,
                             progressSender
                     );

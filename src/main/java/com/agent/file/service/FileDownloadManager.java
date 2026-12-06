@@ -3,6 +3,7 @@ package com.agent.file.service;
 import com.agent.config.AgentConstants;
 import com.agent.exception.FileOperationException;
 import com.agent.file.FileDecryptService;
+import com.agent.identity.DeviceCredentialStore;
 import com.agent.file.listener.FileDownloadProgressListener;
 import com.agent.logging.AgentLog;
 import com.agent.ui.service.DesktopNotification;
@@ -16,7 +17,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class FileDownloadManager {
@@ -37,46 +40,35 @@ public class FileDownloadManager {
     }
 
     private final HttpClient httpClient;
+    private final String apiUrl;
+    private final DeviceCredentialStore credentialStore;
+    private final UUID installationId;
     private final Map<String, DownloadState> downloads;
     private final FileDecryptService fileDecryptService;
     private final long speedLimitBytesPerSecond;
 
-    public FileDownloadManager() {
-        this(0);
-    }
-
-    public FileDownloadManager(
-            long speedLimitBytesPerSecond) {
-
-        this(
-                speedLimitBytesPerSecond,
-                HttpClient.newHttpClient(),
-                new FileDecryptService()
-        );
-    }
-
     public FileDownloadManager(
             long speedLimitBytesPerSecond,
-            HttpClient httpClient,
-            FileDecryptService fileDecryptService) {
+            String apiUrl,
+            DeviceCredentialStore credentialStore,
+            UUID installationId
+    ) {
+        this.speedLimitBytesPerSecond = speedLimitBytesPerSecond;
+        this.apiUrl = apiUrl;
+        this.credentialStore = credentialStore;
+        this.installationId = installationId;
 
-        this.speedLimitBytesPerSecond =
-                speedLimitBytesPerSecond;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
 
-        this.httpClient =
-                httpClient;
-
-        this.fileDecryptService =
-                fileDecryptService;
-
-        this.downloads =
-                new ConcurrentHashMap<>();
+        this.fileDecryptService = new FileDecryptService();
+        this.downloads = new ConcurrentHashMap<>();
     }
-
     public void downloadFile(
             String fileId,
             String fileName,
-            String downloadUrl,
             String encryptionKey,
             String iv,
             FileDownloadProgressListener progressListener) {
@@ -114,11 +106,10 @@ public class FileDownloadManager {
             );
 
             HttpResponse<InputStream> response =
-                    sendDownloadRequest(
-                            downloadUrl
-                    );
+                    sendDownloadRequest(fileId);
 
             if (response.statusCode() != 200) {
+                response.body().close();
                 throw new FileOperationException(
                         "Ошибка скачивания файла "
                                 + safeFileName
@@ -313,24 +304,32 @@ public class FileDownloadManager {
         }
     }
 
-    private HttpResponse<InputStream> sendDownloadRequest(
-            String downloadUrl) {
-
+    private HttpResponse<InputStream> sendDownloadRequest(String fileId) {
         try {
-            HttpRequest request =
-                    HttpRequest.newBuilder()
-                            .uri(
-                                    URI.create(
-                                            downloadUrl
-                                    )
-                            )
-                            .GET()
-                            .build();
+            UUID normalizedFileId = UUID.fromString(fileId);
+
+            String credential = credentialStore.load()
+                    .orElseThrow(() -> new FileOperationException(
+                            "Устройство не авторизовано"
+                    ));
+
+            URI downloadUri = URI.create(
+                    apiUrl.replaceAll("/+$", "")
+                            + "/api/files/download/"
+                            + normalizedFileId
+            );
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(downloadUri)
+                    .timeout(Duration.ofSeconds(30))
+                    .header("Authorization", "Bearer " + credential)
+                    .header("X-Installation-Id", installationId.toString())
+                    .GET()
+                    .build();
 
             return httpClient.send(
                     request,
-                    HttpResponse.BodyHandlers
-                            .ofInputStream()
+                    HttpResponse.BodyHandlers.ofInputStream()
             );
 
         } catch (InterruptedException e) {
@@ -343,8 +342,7 @@ public class FileDownloadManager {
 
         } catch (IllegalArgumentException e) {
             throw new FileOperationException(
-                    "Указан некорректный адрес скачивания файла: "
-                            + downloadUrl,
+                    "Некорректный идентификатор файла или адрес сервера",
                     e
             );
 
@@ -355,7 +353,6 @@ public class FileDownloadManager {
             );
         }
     }
-
     private long downloadEncryptedFile(
             String fileId,
             String safeFileName,
