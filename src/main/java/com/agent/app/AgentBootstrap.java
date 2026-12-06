@@ -11,8 +11,11 @@ import com.agent.logging.AgentLog;
 import com.agent.network.client.AgentWebSocketClient;
 import com.agent.network.service.MacAddressProvider;
 import com.agent.pc.service.PcRenameClient;
+import com.agent.status.AgentStatusStore;
 import com.agent.video.VideoStreamService;
 import com.agent.video.service.GStreamerManager;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -35,9 +38,29 @@ public class AgentBootstrap {
 
         String macAddress = resolveMacAddress();
 
-        DeviceCredentialStore credentialStore = new DeviceCredentialStore();
+        StartupRequest startup = readStartupRequest();
 
-        AgentAuthCredential authCredential = resolveAuthCredential();
+        DeviceCredentialStore credentialStore = new DeviceCredentialStore(
+                installationId, config.getApiUrl(), config.getWsUrl(),
+                startup.email(), startup.remember()
+        );
+
+        AgentAuthCredential authCredential;
+        if (startup.restore()) {
+            try {
+                authCredential = AgentAuthCredential.deviceCredential(credentialStore.restore());
+                AgentLog.success("Сохранённая авторизация восстановлена");
+            } catch (AgentAuthenticationException ex) {
+                AgentStatusStore status = new AgentStatusStore(config.getPcName());
+                status.updateRegistrationError(ex.getMessage());
+                status.publish(false, false, 0L, false, false);
+                throw ex;
+            }
+        } else {
+            credentialStore.clearSaved();
+            authCredential = AgentAuthCredential.legacyJwt(startup.token());
+            AgentLog.success("Токен авторизации получен от Desktop GUI");
+        }
 
         VideoStreamService videoStreamService = createVideoStreamService(
                 config,
@@ -98,32 +121,38 @@ public class AgentBootstrap {
         return macAddress;
     }
 
-    private AgentAuthCredential resolveAuthCredential() {
+    private record StartupRequest(String email, String token, boolean remember, boolean restore) {
+    }
+
+    private StartupRequest readStartupRequest() {
         try {
             BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(
-                            System.in,
-                            StandardCharsets.UTF_8
-                    )
+                    new InputStreamReader(System.in, StandardCharsets.UTF_8)
             );
-
-            String token = reader.readLine();
-
-            if (token == null || token.isBlank()) {
-                throw new AgentAuthenticationException(
-                        "Не получен токен авторизации от Desktop GUI"
-                );
+            String line = reader.readLine();
+            if (line == null || line.isBlank() || line.length() > 16_384) {
+                throw new AgentAuthenticationException("Не получены данные авторизации от Desktop GUI");
             }
-
-            AgentLog.success("Токен авторизации получен от Desktop GUI");
-
-            return AgentAuthCredential.legacyJwt(token);
-
-        } catch (IOException e) {
-            throw new AgentAuthenticationException(
-                    "Не удалось получить токен авторизации",
-                    e
-            );
+            if (!line.startsWith("{")) {
+                return new StartupRequest("", line, false, false);
+            }
+            JsonNode request = new ObjectMapper().readTree(line);
+            String mode = request.path("mode").asText("");
+            String email = request.path("email").asText("").strip();
+            if (email.isBlank() || email.length() > 254 || email.contains("\n") || email.contains("\r")) {
+                throw new AgentAuthenticationException("Некорректные данные аккаунта");
+            }
+            if ("restore".equals(mode)) {
+                return new StartupRequest(email, "", true, true);
+            }
+            String token = request.path("token").asText("");
+            if (!"login".equals(mode) || token.isBlank()) {
+                throw new AgentAuthenticationException("Некорректный запрос авторизации");
+            }
+            boolean remember = request.path("remember").asBoolean(false);
+            return new StartupRequest(email, token, remember, false);
+        } catch (IOException ex) {
+            throw new AgentAuthenticationException("Не удалось прочитать данные авторизации от Desktop GUI");
         }
     }
 

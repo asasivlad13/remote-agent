@@ -297,8 +297,6 @@ public class DeviceCredentialClient {
                         + operation
                         + ". HTTP-статус: "
                         + response.statusCode()
-                        + ", ответ сервера: "
-                        + response.body()
         );
     }
 

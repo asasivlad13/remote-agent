@@ -14,10 +14,11 @@ import {
     CheckCircle2,
 } from "lucide-react";
 
-type AuthMode = "login" | "register" | "verify" | "forgot" | "reset";
+type AuthMode = "login" | "register" | "resend" | "forgot";
 
 type AuthScreenProps = {
     onAuthenticated: (email: string) => void;
+    initialError?: string;
 };
 
 const inputClass =
@@ -25,16 +26,17 @@ const inputClass =
 
 export default function AuthScreen({
     onAuthenticated,
+    initialError = "",
 }: AuthScreenProps) {
     const [mode, setMode] = useState<AuthMode>("login");
     const [email, setEmail] = useState("");
     const [displayName, setDisplayName] = useState("");
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
-    const [verificationToken, setVerificationToken] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
+    const [error, setError] = useState(initialError);
+    const [remember, setRemember] = useState(false);
     const [message, setMessage] = useState("");
 
     const changeMode = (nextMode: AuthMode) => {
@@ -43,7 +45,6 @@ export default function AuthScreen({
         setMessage("");
         setPassword("");
         setConfirmPassword("");
-        setVerificationToken("");
         setShowPassword(false);
     };
 
@@ -57,7 +58,9 @@ export default function AuthScreen({
         setError("");
         setMessage("");
 
-        if ((mode === "register" || mode === "reset") && password !== confirmPassword) {
+        const normalizedEmail = email.trim().toLowerCase();
+
+        if (mode === "register" && password !== confirmPassword) {
             setError("Пароли не совпадают");
             return;
         }
@@ -67,63 +70,49 @@ export default function AuthScreen({
         try {
             if (mode === "login") {
                 await invoke("login_command", {
-                    email: email.trim(),
+                    email: normalizedEmail,
                     password,
+                    remember,
                 });
 
                 setPassword("");
-                onAuthenticated(email.trim().toLowerCase());
+                onAuthenticated(normalizedEmail);
                 return;
             }
 
             if (mode === "register") {
                 await invoke("register_command", {
-                    email: email.trim(),
+                    email: normalizedEmail,
                     displayName: displayName.trim(),
                     password,
                     confirmPassword,
                 });
 
-                changeMode("verify");
+                setEmail(normalizedEmail);
+                changeMode("resend");
                 setMessage(
-                    "Аккаунт создан. Для входа необходимо подтвердить электронную почту."
+                    "Аккаунт создан. Откройте письмо RemoDesk, перейдите по ссылке и подтвердите электронную почту в браузере. Затем вернитесь ко входу."
                 );
                 return;
             }
 
             if (mode === "forgot") {
                 await invoke("forgot_password_command", {
-                    email: email.trim(),
+                    email: normalizedEmail,
                 });
 
-                changeMode("reset");
                 setMessage(
-                    "Если аккаунт существует, используйте токен восстановления из письма."
+                    "Если аккаунт существует и восстановление доступно, на почту будет отправлена ссылка для установки нового пароля. Откройте её в браузере, затем вернитесь ко входу."
                 );
                 return;
             }
 
-            if (mode === "reset") {
-                await invoke("reset_password_command", {
-                    token: verificationToken.trim(),
-                    newPassword: password,
-                    confirmPassword,
-                });
-
-                changeMode("login");
-                setMessage(
-                    "Пароль успешно изменён. Войдите с новым паролем."
-                );
-                return;
-            }
-
-            await invoke("verify_email_command", {
-                token: verificationToken.trim(),
+            await invoke("resend_verification_command", {
+                email: normalizedEmail,
             });
 
-            changeMode("login");
             setMessage(
-                "Электронная почта подтверждена. Теперь вы можете войти."
+                "Если аккаунт существует и почта ещё не подтверждена, будет отправлено новое письмо. Проверьте входящие сообщения и папку «Спам»."
             );
         } catch (reason) {
             setError(
@@ -136,16 +125,19 @@ export default function AuthScreen({
         }
     };
 
-    const title =
-        mode === "login"
-            ? "Вход в аккаунт"
-            : mode === "register"
-                ? "Создание аккаунта"
-                : mode === "verify"
-                    ? "Подтверждение почты"
-                    : mode === "forgot"
-                        ? "Восстановление пароля"
-                        : "Новый пароль";
+    const title = {
+        login: "Вход в аккаунт",
+        register: "Создание аккаунта",
+        resend: "Подтверждение почты",
+        forgot: "Восстановление пароля",
+    }[mode];
+
+    const subtitle = {
+        login: "Используйте существующий аккаунт RemoDesk",
+        register: "Создайте единый аккаунт для сайта и приложения",
+        resend: "Подтвердите почту по ссылке из письма или запросите новое письмо",
+        forgot: "Укажите электронную почту вашего аккаунта",
+    }[mode];
 
     return (
         <div className="flex min-h-screen items-center justify-center bg-[#f5f7fb] px-5 py-8">
@@ -170,15 +162,7 @@ export default function AuthScreen({
                     </h2>
 
                     <p className="mb-6 mt-2 text-sm leading-6 text-slate-500">
-                        {mode === "login"
-                            ? "Используйте существующий аккаунт RemoDesk"
-                            : mode === "register"
-                                ? "Создайте единый аккаунт для сайта и приложения"
-                                : mode === "verify"
-                                    ? "Введите токен подтверждения электронной почты"
-                                    : mode === "forgot"
-                                        ? "Укажите электронную почту вашего аккаунта"
-                                        : "Введите токен восстановления и новый пароль"}
+                        {subtitle}
                     </p>
 
                     <form
@@ -218,43 +202,38 @@ export default function AuthScreen({
                             </div>
                         )}
 
-                        {(mode === "login" || mode === "register" || mode === "forgot") && (
-                            <>
-                                <div>
-                                    <label
-                                        htmlFor="auth-email"
-                                        className="mb-2 block text-xs font-semibold text-slate-600"
-                                    >
-                                        Электронная почта
-                                    </label>
+                        <div>
+                            <label
+                                htmlFor="auth-email"
+                                className="mb-2 block text-xs font-semibold text-slate-600"
+                            >
+                                Электронная почта
+                            </label>
 
-                                    <div className="relative">
-                                        <Mail
-                                            size={18}
-                                            className="absolute left-4 top-3.5 text-slate-400"
-                                        />
+                            <div className="relative">
+                                <Mail
+                                    size={18}
+                                    className="absolute left-4 top-3.5 text-slate-400"
+                                />
 
-                                        <input
-                                            id="auth-email"
-                                            type="email"
-                                            value={email}
-                                            onChange={(event) =>
-                                                setEmail(event.target.value)
-                                            }
-                                            maxLength={254}
-                                            autoComplete="email"
-                                            placeholder="example@mail.ru"
-                                            disabled={busy}
-                                            required
-                                            className={inputClass}
-                                        />
-                                    </div>
-                                </div>
+                                <input
+                                    id="auth-email"
+                                    type="email"
+                                    value={email}
+                                    onChange={(event) =>
+                                        setEmail(event.target.value)
+                                    }
+                                    maxLength={254}
+                                    autoComplete="email"
+                                    placeholder="example@mail.ru"
+                                    disabled={busy}
+                                    required
+                                    className={inputClass}
+                                />
+                            </div>
+                        </div>
 
-                            </>
-                        )}
-
-                        {(mode === "login" || mode === "register" || mode === "reset") && (
+                        {(mode === "login" || mode === "register") && (
                             <>
 
                                 <div>
@@ -312,7 +291,7 @@ export default function AuthScreen({
                             </>
                         )}
 
-                        {(mode === "register" || mode === "reset") && (
+                        {mode === "register" && (
                             <div>
                                 <label
                                     htmlFor="auth-confirm"
@@ -351,30 +330,20 @@ export default function AuthScreen({
                             </div>
                         )}
 
-                        {(mode === "verify" || mode === "reset") && (
-                            <div>
-                                <label
-                                    htmlFor="verification-token"
-                                    className="mb-2 block text-xs font-semibold text-slate-600"
-                                >
-                                    {mode === "reset" ? "Токен восстановления" : "Токен подтверждения"}
-                                </label>
-
-                                <textarea
-                                    id="verification-token"
-                                    value={verificationToken}
-                                    onChange={(event) =>
-                                        setVerificationToken(event.target.value)
-                                    }
-                                    minLength={32}
-                                    maxLength={512}
-                                    rows={3}
+                        {mode === "login" && (
+                            <label className="flex items-start gap-2 text-xs leading-5 text-slate-600">
+                                <input
+                                    type="checkbox"
+                                    checked={remember}
+                                    onChange={(event) => setRemember(event.target.checked)}
                                     disabled={busy}
-                                    required
-                                    placeholder="Введите токен"
-                                    className="w-full resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                                    className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600"
                                 />
-                            </div>
+                                <span>
+                                    Запомнить вход на этом компьютере.
+                                    Не включайте на общедоступном компьютере.
+                                </span>
+                            </label>
                         )}
 
                         {mode === "login" && (
@@ -390,17 +359,12 @@ export default function AuthScreen({
                             </div>
                         )}
 
-                        {mode === "forgot" && (
-                            <div className="text-center">
-                                <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => changeMode("reset")}
-                                    className="text-xs font-semibold text-blue-600 hover:text-blue-700"
-                                >
-                                    Уже есть токен восстановления?
-                                </button>
-                            </div>
+                        {(mode === "forgot" || mode === "resend") && (
+                            <p className="text-xs leading-5 text-slate-500">
+                                Откройте ссылку из письма в браузере.
+                                Ссылка действует 30 минут.
+                                Повторная отправка доступна не чаще одного раза в минуту.
+                            </p>
                         )}
 
                         {error && (
@@ -447,11 +411,9 @@ export default function AuthScreen({
                                     ? "Войти"
                                     : mode === "register"
                                         ? "Зарегистрироваться"
-                                        : mode === "verify"
-                                            ? "Подтвердить почту"
-                                            : mode === "forgot"
-                                                ? "Восстановить пароль"
-                                                : "Сохранить новый пароль"}
+                                        : mode === "resend"
+                                            ? "Отправить письмо повторно"
+                                            : "Восстановить пароль"}
                         </button>
                     </form>
 
@@ -473,10 +435,10 @@ export default function AuthScreen({
                                 <button
                                     type="button"
                                     disabled={busy}
-                                    onClick={() => changeMode("verify")}
+                                    onClick={() => changeMode("resend")}
                                     className="text-xs font-medium text-slate-500 hover:text-blue-600"
                                 >
-                                    Подтвердить электронную почту
+                                    Не пришло письмо подтверждения?
                                 </button>
                             </div>
                         ) : (

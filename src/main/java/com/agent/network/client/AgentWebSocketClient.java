@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.framing.CloseFrame;
 import org.java_websocket.handshake.ServerHandshake;
 
 import java.net.ConnectException;
@@ -23,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class AgentWebSocketClient extends WebSocketClient {
 
     private final AgentRuntimeFactory runtimeFactory;
+    private final DeviceCredentialStore credentialStore;
     private final VideoStreamService videoStreamService;
     private final ObjectMapper messageMapper = new ObjectMapper();
     private final AtomicBoolean registrationConfirmed = new AtomicBoolean(false);
@@ -49,6 +51,7 @@ public class AgentWebSocketClient extends WebSocketClient {
 
         super(URI.create(serverUrl));
         this.videoStreamService = videoStreamService;
+        this.credentialStore = credentialStore;
         this.statusStore = new AgentStatusStore(pcName);
         publishStatus();
         this.runtimeFactory = new AgentRuntimeFactory(
@@ -127,6 +130,7 @@ public class AgentWebSocketClient extends WebSocketClient {
                 };
 
                 registrationRejected.set(true);
+                credentialStore.forget();
                 statusStore.updateRegistrationError(registrationError);
                 publishStatus();
 
@@ -324,7 +328,20 @@ public class AgentWebSocketClient extends WebSocketClient {
 
     @Override
     public void onClose(int code, String reason, boolean remote) {
-        if (isConnectionRefused(reason)) {
+        if (remote
+                && code == CloseFrame.POLICY_VALIDATION
+                && "Authentication revoked".equals(reason)) {
+
+            registrationRejected.set(true);
+            credentialStore.forget();
+
+            String message =
+                    "Авторизация компьютера отозвана. Войдите в аккаунт повторно";
+
+            statusStore.updateRegistrationError(message);
+            AgentLog.warn(message);
+
+        } else if (isConnectionRefused(reason)) {
             logServerUnavailableOnce();
         } else {
             String closeReason = reason == null || reason.isBlank() ? "причина не указана" : reason;

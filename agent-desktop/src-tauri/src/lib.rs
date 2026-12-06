@@ -5,10 +5,16 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::io::Write;
 use std::os::windows::process::CommandExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{Manager, State};
+use tauri_plugin_autostart::ManagerExt;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{
+    MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
+};
 
 struct RenameState {
     lock: Mutex<()>,
@@ -17,6 +23,7 @@ struct RenameState {
 #[derive(Default)]
 struct AgentProcessState {
     child: Mutex<Option<Child>>,
+    exiting: AtomicBool,
 }
 
 fn agent_directory() -> Result<PathBuf, String> {
@@ -112,12 +119,16 @@ fn existing_agent_pid() -> Option<u64> {
 fn start_agent(
     app: &tauri::AppHandle,
     state: &AgentProcessState,
-    token: &str,
+    startup: &Value,
 ) -> Result<(), String> {
     let mut child_guard = state
         .child
         .lock()
         .map_err(|_| "Не удалось получить блокировку процесса агента".to_string())?;
+
+    if state.exiting.load(Ordering::Acquire) {
+        return Err("Приложение завершает работу".to_string());
+    }
 
     if let Some(child) = child_guard.as_mut() {
         if child
@@ -180,6 +191,16 @@ fn start_agent(
     clear_agent_ipc(&directory)?;
     clear_device_credential()?;
 
+    if startup["mode"].as_str() == Some("login") {
+        clear_saved_authorization()?;
+
+        if startup["remember"].as_bool() == Some(true) {
+            let email = startup["email"].as_str()
+                .ok_or_else(|| "Не указан аккаунт".to_string())?;
+            save_remembered_account(email)?;
+        }
+    }
+
     let mut paths = vec![
         gst_bin.to_path_buf(),
         gst_root.join("lib"),
@@ -215,7 +236,7 @@ fn start_agent(
 
     let transfer_result = match child.stdin.take() {
         Some(mut stdin) => {
-            stdin.write_all(format!("{}\n", token).as_bytes())
+            stdin.write_all(format!("{}\n", startup).as_bytes())
         }
         None => Err(std::io::Error::other("Поток stdin недоступен")),
     };
@@ -282,10 +303,13 @@ async fn auth_request(
             "Password must contain lowercase and uppercase letters, a digit and a special character" => "Пароль должен содержать строчные и заглавные буквы, цифру и специальный символ",
             "Password must not be the same as email" => "Пароль не должен совпадать с электронной почтой",
             "Password is too common" => "Пароль слишком простой",
-            "Invalid verification token" => "Некорректный токен подтверждения",
-            "Verification token has expired" => "Срок действия токена истёк",
-            "Verification token has already been used" => "Токен уже использован",
-            "Verification token has been revoked" => "Токен отозван",
+            "Display name is required" => "Введите ваше имя",
+            "Display name is too long" => "Имя должно содержать не более 100 символов",
+            "Email is required" => "Введите электронную почту",
+            "Email delivery is not configured" => "Отправка писем временно недоступна",
+            "Email delivery failed" => "Не удалось отправить письмо. Попробуйте позже",
+            "Public web URL is not configured correctly" => "Почтовый сервис временно недоступен",
+            "Too many email requests. Try again later." => "Слишком много запросов на отправку писем. Попробуйте позже",
             "Too many failed attempts. Try again in 15 minutes." => "Слишком много попыток. Повторите через 15 минут",
             "Too many attempts. Try again later." => "Слишком много попыток. Повторите позже",
             _ => match status.as_u16() {
@@ -324,17 +348,13 @@ async fn forgot_password_command(
 }
 
 #[tauri::command]
-async fn reset_password_command(
-    token: String,
-    new_password: String,
-    confirm_password: String,
+async fn resend_verification_command(
+    email: String,
 ) -> Result<(), String> {
     auth_request(
-        "/auth/reset-password",
-        serde_json::json!({
-            "token": token,
-            "newPassword": new_password,
-            "confirmPassword": confirm_password
+        "/auth/resend-verification",
+        json!({
+            "email": email.trim()
         }),
     )
     .await?;
@@ -348,8 +368,10 @@ async fn login_command(
     state: State<'_, AgentProcessState>,
     email: String,
     password: String,
+    remember: bool,
 ) -> Result<(), String> {
-    if email.trim().is_empty() || password.is_empty() {
+    let email = email.trim().to_lowercase();
+    if email.is_empty() || email.len() > 254 || email.contains(['\n', '\r']) || password.is_empty() {
         return Err("Введите электронную почту и пароль".to_string());
     }
 
@@ -366,7 +388,50 @@ async fn login_command(
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| "Сервер не вернул токен авторизации".to_string())?;
 
-    start_agent(&app, &state, token)
+    start_agent(&app, &state, &json!({
+        "mode": "login",
+        "email": email,
+        "token": token,
+        "remember": remember
+    }))
+}
+
+#[tauri::command]
+async fn restore_session_command(
+    app: tauri::AppHandle,
+    state: State<'_, AgentProcessState>,
+) -> Result<Option<String>, String> {
+    let directory = saved_authorization_directory()?;
+    let metadata_path = directory.join("remembered-account.json");
+    let credential_path = directory.join("device.credential.dpapi");
+
+    if !credential_path.is_file() || !metadata_path.is_file() {
+        disable_autostart_if_enabled(&app)?;
+        return Ok(None);
+    }
+
+    let metadata = fs::metadata(&metadata_path)
+        .map_err(|_| "Не удалось прочитать сохранённый аккаунт".to_string())?;
+    if metadata.len() > 4096 {
+        return Err("Некорректные данные сохранённого аккаунта".to_string());
+    }
+
+    let contents = fs::read_to_string(&metadata_path)
+        .map_err(|_| "Не удалось прочитать сохранённый аккаунт".to_string())?;
+    let data: Value = serde_json::from_str(&contents)
+        .map_err(|_| "Некорректные данные сохранённого аккаунта".to_string())?;
+    let email = data["email"].as_str()
+        .filter(|value| !value.is_empty() && value.len() <= 254
+            && !value.contains(['\n', '\r']))
+        .ok_or_else(|| "Некорректные данные сохранённого аккаунта".to_string())?
+        .to_string();
+
+    start_agent(&app, &state, &json!({
+        "mode": "restore",
+        "email": &email
+    }))?;
+
+    Ok(Some(email))
 }
 
 #[tauri::command]
@@ -387,17 +452,46 @@ async fn register_command(
     ).await
 }
 
-#[tauri::command]
-async fn verify_email_command(
-    token: String,
-) -> Result<(), String> {
-    auth_request(
-        "/auth/verify-email",
-        json!({
-            "token": token.trim()
-        }),
-    ).await?;
+fn saved_authorization_directory() -> Result<PathBuf, String> {
+    let base = env::var_os("LOCALAPPDATA")
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "Не удалось определить каталог LOCALAPPDATA".to_string())?;
+    Ok(PathBuf::from(base).join("RemotePcAgent"))
+}
 
+fn save_remembered_account(email: &str) -> Result<(), String> {
+    let directory = saved_authorization_directory()?;
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("Не удалось создать каталог авторизации: {}", error))?;
+
+    let data = json!({ "email": email });
+    let temporary = directory.join("remembered-account.tmp");
+    let destination = directory.join("remembered-account.json");
+
+    fs::write(&temporary, data.to_string())
+        .map_err(|error| format!("Не удалось сохранить аккаунт: {}", error))?;
+    if let Err(error) = fs::rename(&temporary, &destination) {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("Не удалось сохранить аккаунт: {}", error));
+    }
+    Ok(())
+}
+
+fn clear_saved_authorization() -> Result<(), String> {
+    let directory = saved_authorization_directory()?;
+    for name in [
+        "remembered-account.json",
+        "device.credential.dpapi",
+        "remembered-account.tmp",
+    ] {
+        match fs::remove_file(directory.join(name)) {
+            Ok(()) => {},
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) => return Err(format!(
+                "Не удалось удалить сохранённую авторизацию: {}", error
+            )),
+        }
+    }
     Ok(())
 }
 
@@ -446,14 +540,104 @@ fn clear_agent_ipc(directory: &PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-async fn stop_agent_command(
-    state: State<'_, AgentProcessState>,
-) -> Result<(), String> {
-    stop_agent(&state)
+fn disable_autostart_if_enabled(app: &tauri::AppHandle) -> Result<(), String> {
+    if cfg!(debug_assertions) {
+        return Ok(());
+    }
+
+    let manager = app.autolaunch();
+    if manager.is_enabled().map_err(|error| error.to_string())? {
+        manager.disable().map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
-fn stop_agent(state: &AgentProcessState) -> Result<(), String> {
+fn can_enable_autostart() -> Result<bool, String> {
+    if cfg!(debug_assertions) {
+        return Ok(false);
+    }
+
+    let directory = saved_authorization_directory()?;
+    Ok(directory.join("remembered-account.json").is_file()
+        && directory.join("device.credential.dpapi").is_file()
+        && get_agent_status()["registrationConfirmed"].as_bool() == Some(true))
+}
+
+#[tauri::command]
+fn get_autostart_status(app: tauri::AppHandle) -> Result<Value, String> {
+    let supported = !cfg!(debug_assertions);
+    let enabled = if supported {
+        app.autolaunch().is_enabled().map_err(|error| error.to_string())?
+    } else {
+        false
+    };
+    Ok(json!({
+        "supported": supported,
+        "enabled": enabled,
+        "canEnable": can_enable_autostart()?
+    }))
+}
+
+#[tauri::command]
+fn set_autostart_command(
+    app: tauri::AppHandle,
+    state: State<'_, AgentProcessState>,
+    enabled: bool,
+) -> Result<Value, String> {
+    if cfg!(debug_assertions) {
+        return Err("Автозапуск доступен только в собранной версии приложения".to_string());
+    }
+
+    let _guard = state.child.lock()
+        .map_err(|_| "Не удалось получить блокировку процесса агента".to_string())?;
+
+    if state.exiting.load(Ordering::Acquire) {
+        return Err("Приложение завершает работу".to_string());
+    }
+
+    if enabled {
+        if !can_enable_autostart()? {
+            return Err("Сначала войдите в аккаунт с сохранением авторизации и дождитесь подключения к серверу".to_string());
+        }
+        let exe = env::current_exe()
+            .map_err(|error| error.to_string())?;
+
+        let exe_path = exe.to_str()
+            .ok_or_else(|| "Некорректный путь к приложению".to_string())?;
+
+        let mut builder = auto_launch::AutoLaunchBuilder::new();
+
+        builder
+            .set_app_name("RemoDesk Agent")
+            .set_app_path(exe_path)
+            .set_args(&["--autostart"])
+            .set_windows_enable_mode(
+                auto_launch::WindowsEnableMode::CurrentUser
+            );
+
+        builder
+            .build()
+            .and_then(|launcher| launcher.enable())
+            .map_err(|error| error.to_string())?;
+    } else {
+        disable_autostart_if_enabled(&app)?;
+    }
+
+    get_autostart_status(app)
+}
+
+#[tauri::command]
+async fn stop_agent_command(
+    app: tauri::AppHandle,
+    state: State<'_, AgentProcessState>,
+) -> Result<Option<String>, String> {
+    stop_agent(&state, true)?;
+    Ok(disable_autostart_if_enabled(&app).err().map(|error| {
+        format!("Выход выполнен, но не удалось отключить автозапуск: {}", error)
+    }))
+}
+
+fn stop_agent(state: &AgentProcessState, forget: bool) -> Result<(), String> {
     let mut child_guard = state
         .child
         .lock()
@@ -514,6 +698,10 @@ fn stop_agent(state: &AgentProcessState) -> Result<(), String> {
 
     if existing_agent_pid().is_some() {
         return Err("Обнаружен другой запущенный экземпляр агента".to_string());
+    }
+
+    if forget {
+        clear_saved_authorization()?;
     }
 
     clear_agent_ipc(&directory)?;
@@ -679,22 +867,129 @@ fn rename_pc(
     }
 }
 
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+#[tauri::command]
+async fn show_main_window_command(app: tauri::AppHandle) {
+    show_main_window(&app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .manage(RenameState {
             lock: Mutex::new(()),
         })
         .manage(AgentProcessState::default())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::Builder::new()
+            .app_name("RemoDesk Agent")
+            .args(["--autostart"])
+            .build())
+        .setup(|app| {
+            let open_item = MenuItem::with_id(
+                app,
+                "tray_open",
+                "Открыть RemoDesk",
+                true,
+                None::<&str>,
+            )?;
+
+            let quit_item = MenuItem::with_id(
+                app,
+                "tray_quit",
+                "Завершить работу",
+                true,
+                None::<&str>,
+            )?;
+
+            let menu = Menu::with_items(
+                app,
+                &[&open_item, &quit_item],
+            )?;
+
+            let icon = app.default_window_icon()
+                .cloned()
+                .ok_or_else(|| {
+                    std::io::Error::other("Не найдена иконка приложения")
+                })?;
+
+            TrayIconBuilder::with_id("remodesk-tray")
+                .icon(icon)
+                .tooltip("RemoDesk Agent")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| {
+                    match event.id.as_ref() {
+                        "tray_open" => {
+                            show_main_window(app);
+                        }
+                        "tray_quit" => {
+                            let state = app.state::<AgentProcessState>();
+
+                            if !state.exiting.swap(true, Ordering::AcqRel) {
+                                app.exit(0);
+                            }
+                        }
+                        _ => {}
+                    }
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event {
+                        show_main_window(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+
+            if !env::args_os().skip(1).any(|arg| arg == "--autostart") {
+                show_main_window(app.handle());
+            }
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+
+            let state = window.state::<AgentProcessState>();
+
+            if state.exiting.load(Ordering::Acquire) {
+                return;
+            }
+
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+
+                if let Err(error) = window.hide() {
+                    eprintln!("Не удалось скрыть окно: {}", error);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             get_agent_status,
             login_command,
+            restore_session_command,
+            show_main_window_command,
             register_command,
-            verify_email_command,
             forgot_password_command,
-            reset_password_command,
+            resend_verification_command,
             stop_agent_command,
+            get_autostart_status,
+            set_autostart_command,
             rename_pc
         ])
         .build(tauri::generate_context!())
@@ -702,7 +997,9 @@ pub fn run() {
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
                 let state = app_handle.state::<AgentProcessState>();
-                if let Err(error) = stop_agent(&state) {
+                state.exiting.store(true, Ordering::Release);
+
+                if let Err(error) = stop_agent(&state, false) {
                     eprintln!("Ошибка остановки Java Agent: {}", error);
                 }
             }

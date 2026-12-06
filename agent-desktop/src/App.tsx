@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
     Activity,
@@ -31,6 +31,12 @@ type AgentStatus = {
     videoRunning: boolean;
     processId: number | null;
     updatedAt: string | null;
+};
+
+type AutostartStatus = {
+    supported: boolean;
+    enabled: boolean;
+    canEnable: boolean;
 };
 
 type RenameResult = {
@@ -92,6 +98,9 @@ function Detail({
 
 export default function App() {
     const [accountEmail, setAccountEmail] = useState<string | null>(null);
+    const [restoring, setRestoring] = useState(true);
+    const [restoreError, setRestoreError] = useState("");
+    const restoreRequest = useRef<Promise<string | null> | null>(null);
     const [loggingOut, setLoggingOut] = useState(false);
     const [logoutError, setLogoutError] = useState("");
     const [page, setPage] = useState<Page>("home");
@@ -102,6 +111,32 @@ export default function App() {
     const [renaming, setRenaming] = useState(false);
     const [renameMessage, setRenameMessage] = useState("");
     const [renameError, setRenameError] = useState(false);
+    const [autostartStatus, setAutostartStatus] = useState<AutostartStatus | null>(null);
+    const [autostartBusy, setAutostartBusy] = useState(false);
+    const [autostartError, setAutostartError] = useState("");
+
+    useEffect(() => {
+        let active = true;
+
+        if (!restoreRequest.current) {
+            restoreRequest.current = invoke<string | null>("restore_session_command");
+        }
+
+        void restoreRequest.current.then((email) => {
+            if (active && email) {
+                setAccountEmail(email);
+            }
+        }).catch((error) => {
+            if (active) {
+                setRestoreError(typeof error === "string"
+                    ? error : "Не удалось восстановить авторизацию");
+            }
+        }).finally(() => {
+            if (active) setRestoring(false);
+        });
+
+        return () => { active = false; };
+    }, []);
 
     useEffect(() => {
         if (!accountEmail) return;
@@ -147,13 +182,13 @@ export default function App() {
     }, [status.pcName, renaming]);
 
     const handleLogout = async () => {
-        if (loggingOut || renaming) return;
+        if (loggingOut || renaming || autostartBusy) return;
 
         setLoggingOut(true);
         setLogoutError("");
 
         try {
-            await invoke("stop_agent_command");
+            const warning = await invoke<string | null>("stop_agent_command");
 
             const currentStatus = await invoke<AgentStatus>("get_agent_status");
 
@@ -168,6 +203,9 @@ export default function App() {
             setRenameError(false);
             setReadError(false);
             setLoading(true);
+            setAutostartStatus(null);
+            setAutostartError("");
+            setRestoreError(warning ?? "");
             setAccountEmail(null);
         } catch (error) {
             setLogoutError(
@@ -187,6 +225,35 @@ export default function App() {
     const connected = running && status.websocketConnected;
     const registered = connected && status.registrationConfirmed;
     const streaming = registered && status.videoRunning;
+
+    useEffect(() => {
+        if (!accountEmail || page !== "settings" || autostartBusy || loggingOut) return;
+
+        let active = true;
+        void invoke<AutostartStatus>("get_autostart_status").then((data) => {
+            if (active) setAutostartStatus(data);
+        }).catch((error) => {
+            if (active) {
+                setAutostartStatus(null);
+                setAutostartError(typeof error === "string" ? error : "Не удалось проверить автозапуск");
+            }
+        });
+        return () => { active = false; };
+    }, [accountEmail, page, registered, autostartBusy, loggingOut]);
+
+    const handleAutostart = async (enabled: boolean) => {
+        if (autostartBusy || loggingOut || !autostartStatus?.supported) return;
+        setAutostartBusy(true);
+        setAutostartError("");
+        try {
+            const data = await invoke<AutostartStatus>("set_autostart_command", { enabled });
+            setAutostartStatus(data);
+        } catch (error) {
+            setAutostartError(typeof error === "string" ? error : "Не удалось изменить автозапуск");
+        } finally {
+            setAutostartBusy(false);
+        }
+    };
 
     const computerName =
         running && status.pcName?.trim()
@@ -264,10 +331,26 @@ export default function App() {
         }
     };
 
+    useEffect(() => {
+        if (!restoring && (!accountEmail || status.registrationError)) {
+            void invoke("show_main_window_command").catch(console.error);
+        }
+    }, [restoring, accountEmail, status.registrationError]);
+
+    if (restoring) {
+        return (
+            <div className="flex min-h-screen items-center justify-center bg-[#f5f7fb] text-sm text-slate-600">
+                Восстановление авторизации...
+            </div>
+        );
+    }
+
     if (!accountEmail) {
         return (
             <AuthScreen
+                initialError={restoreError}
                 onAuthenticated={(email) => {
+                    setRestoreError("");
                     setStatus(emptyStatus);
                     setLoading(true);
                     setAccountEmail(email);
@@ -329,7 +412,7 @@ export default function App() {
 
                         <button
                             type="button"
-                            disabled={loggingOut || renaming}
+                            disabled={loggingOut || renaming || autostartBusy}
                             onClick={() => void handleLogout()}
                             className="mt-3 flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
                         >
@@ -462,7 +545,7 @@ export default function App() {
 
                                         <button
                                             type="button"
-                                            disabled={loggingOut || renaming}
+                                            disabled={loggingOut || renaming || autostartBusy}
                                             onClick={() => void handleLogout()}
                                             className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                                         >
@@ -600,15 +683,55 @@ export default function App() {
                                     value={running ? "Запущена" : "Не запущена"}
                                 />
 
-                                <Detail
-                                    label="Автозапуск"
-                                    value="Пока не настроен"
-                                />
+                                <div className="border-b border-slate-100 py-3">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div>
+                                            <p className="text-sm font-semibold text-slate-800">
+                                                Запускать RemoDesk при входе в Windows
+                                            </p>
+                                            <p className="mt-1 text-xs leading-5 text-slate-500">
+                                                Приложение будет запускаться вместе с Windows.
+                                                Включайте только на своём компьютере.
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            aria-label="Запускать RemoDesk при входе в Windows"
+                                            aria-checked={autostartStatus?.enabled ?? false}
+                                            disabled={autostartBusy || loggingOut || !autostartStatus?.supported || (!autostartStatus.enabled && !autostartStatus.canEnable)}
+                                            onClick={() => void handleAutostart(!autostartStatus?.enabled)}
+                                            className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-50 ${autostartStatus?.enabled ? "bg-blue-600" : "bg-slate-300"}`}
+                                        >
+                                            <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${autostartStatus?.enabled ? "translate-x-5" : ""}`} />
+                                        </button>
+                                    </div>
+                                    {autostartStatus?.supported === false && (
+                                        <p className="mt-2 text-xs text-slate-500">
+                                            Автозапуск доступен в собранной версии приложения.
+                                        </p>
+                                    )}
+                                    {autostartStatus?.supported && !autostartStatus.enabled && !autostartStatus.canEnable && (
+                                        <p className="mt-2 text-xs text-amber-600">
+                                            Для включения требуется сохранённая авторизация и подключение к серверу.
+                                        </p>
+                                    )}
+                                    {autostartError && (
+                                        <p role="alert" className="mt-2 text-xs text-red-600">{autostartError}</p>
+                                    )}
+                                </div>
 
                                 <Detail
                                     label="Системный трей"
-                                    value="Будет добавлен"
+                                    value="Включён"
                                 />
+
+                                <p className="mt-3 text-xs leading-5 text-slate-500">
+                                    При закрытии окна приложение продолжает
+                                    работать в системном трее. Для полного
+                                    завершения работы воспользуйтесь меню
+                                    иконки RemoDesk в области уведомлений.
+                                </p>
                             </Card>
                         </div>
                     )}
