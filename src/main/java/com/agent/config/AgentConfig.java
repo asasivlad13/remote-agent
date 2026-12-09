@@ -5,7 +5,14 @@ import com.agent.exception.AgentConfigurationException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 
@@ -25,21 +32,16 @@ public class AgentConfig {
     private final int gstreamerHeight;
     private final int gstreamerFps;
 
-    private AgentConfig(Properties properties) {
-        this.wsUrl =
-                getRequiredProperty(
-                        properties,
-                        "server.ws.url"
-                );
-
-        this.apiUrl =
-                getRequiredProperty(
-                        properties,
-                        "server.api.url"
-                );
+    private AgentConfig(Properties properties, Map<String, String> environment) {
+        String configuredUrl = environment.get("REMODESK_BACKEND_URL");
+        this.apiUrl = normalizeBackendUrl(configuredUrl == null
+                ? getRequiredProperty(properties, "server.api.url")
+                : configuredUrl);
+        this.wsUrl = (apiUrl.startsWith("https://") ? "wss://" : "ws://")
+                + apiUrl.substring(apiUrl.indexOf("://") + 3) + "/ws/agent";
 
 
-this.pcName = System.getenv().getOrDefault("COMPUTERNAME", "Windows-PC");
+this.pcName = environment.getOrDefault("COMPUTERNAME", "Windows-PC");
 
 
 
@@ -65,7 +67,7 @@ this.videoEnabled =
                         .trim();
 
         this.gstLaunchPath =
-                System.getenv().getOrDefault(
+                environment.getOrDefault(
                         "GST_LAUNCH_PATH",
                         properties.getProperty(
                                 "gst.launch.path",
@@ -103,6 +105,10 @@ this.videoEnabled =
     }
 
     public static AgentConfig load() {
+        return load(System.getenv());
+    }
+
+    static AgentConfig load(Map<String, String> environment) {
         Properties properties =
                 new Properties();
 
@@ -126,9 +132,7 @@ this.videoEnabled =
                     )
             );
 
-            return new AgentConfig(
-                    properties
-            );
+            return new AgentConfig(properties, environment);
 
         } catch (AgentConfigurationException e) {
             throw e;
@@ -138,6 +142,52 @@ this.videoEnabled =
                     "Не удалось загрузить config.properties",
                     e
             );
+        }
+    }
+
+    private static String normalizeBackendUrl(String value) {
+        URI uri;
+        try {
+            uri = URI.create(value.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new AgentConfigurationException("Некорректный адрес сервера", ex);
+        }
+
+        String scheme = uri.getScheme();
+        String path = uri.getRawPath();
+        if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                || uri.getHost() == null
+                || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null
+                || uri.getRawFragment() != null
+                || uri.getPort() == 0 || uri.getPort() > 65535
+                || !("".equals(path) || "/".equals(path))) {
+            throw new AgentConfigurationException("Некорректный адрес сервера");
+        }
+
+        if ("http".equalsIgnoreCase(scheme) && !isLocalHttpHost(uri.getHost())) {
+            throw new AgentConfigurationException("Для нелокального сервера требуется HTTPS");
+        }
+
+        return scheme.toLowerCase(Locale.ROOT) + "://" + uri.getRawAuthority();
+    }
+
+    private static boolean isLocalHttpHost(String host) {
+        if ("localhost".equalsIgnoreCase(host)) {
+            return true;
+        }
+
+        if (!host.contains(":") && !host.matches("[0-9.]+")) {
+            return false;
+        }
+
+        try {
+            InetAddress address = InetAddress.getByName(host);
+            return address.isLoopbackAddress()
+                    || (address instanceof Inet4Address && address.isSiteLocalAddress())
+                    || (address instanceof Inet6Address && (address.getAddress()[0] & 0xFE) == 0xFC);
+        } catch (UnknownHostException ex) {
+            return false;
         }
     }
 

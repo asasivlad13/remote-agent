@@ -1,3 +1,5 @@
+mod backend_config;
+
 use serde_json::{json, Value};
 use std::env;
 use std::fs;
@@ -119,6 +121,7 @@ fn existing_agent_pid() -> Option<u64> {
 fn start_agent(
     app: &tauri::AppHandle,
     state: &AgentProcessState,
+    backend_url: &str,
     startup: &Value,
 ) -> Result<(), String> {
     let mut child_guard = state
@@ -197,7 +200,7 @@ fn start_agent(
         if startup["remember"].as_bool() == Some(true) {
             let email = startup["email"].as_str()
                 .ok_or_else(|| "Не указан аккаунт".to_string())?;
-            save_remembered_account(email)?;
+            save_remembered_account(email, backend_url)?;
         }
     }
 
@@ -222,6 +225,7 @@ fn start_agent(
         .arg(jar_name)
         .current_dir(working_directory)
         .env("PATH", system_path)
+        .env("REMODESK_BACKEND_URL", backend_url)
         .env("GST_LAUNCH_PATH", &gst_launch_path)
         .env("GST_PLUGIN_PATH", &plugin_dir)
         .env("GST_PLUGIN_PATH_1_0", &plugin_dir)
@@ -258,9 +262,8 @@ fn start_agent(
     Ok(())
 }
 
-const API_BASE_URL: &str = "http://127.0.0.1:8080";
-
 async fn auth_request(
+    backend_url: &str,
     endpoint: &str,
     payload: Value,
 ) -> Result<Value, String> {
@@ -271,7 +274,7 @@ async fn auth_request(
         .map_err(|_| "Не удалось создать HTTP-клиент".to_string())?;
 
     let response = client
-        .post(format!("{}{}", API_BASE_URL, endpoint))
+        .post(format!("{}{}", backend_url, endpoint))
         .json(&payload)
         .send()
         .await
@@ -337,6 +340,7 @@ async fn forgot_password_command(
     email: String,
 ) -> Result<(), String> {
     auth_request(
+        &backend_config::load()?,
         "/auth/forgot-password",
         serde_json::json!({
             "email": email
@@ -352,6 +356,7 @@ async fn resend_verification_command(
     email: String,
 ) -> Result<(), String> {
     auth_request(
+        &backend_config::load()?,
         "/auth/resend-verification",
         json!({
             "email": email.trim()
@@ -375,7 +380,9 @@ async fn login_command(
         return Err("Введите электронную почту и пароль".to_string());
     }
 
+    let backend_url = backend_config::load()?;
     let data = auth_request(
+        &backend_url,
         "/auth/login",
         json!({
             "email": email.trim(),
@@ -388,7 +395,7 @@ async fn login_command(
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| "Сервер не вернул токен авторизации".to_string())?;
 
-    start_agent(&app, &state, &json!({
+    start_agent(&app, &state, &backend_url, &json!({
         "mode": "login",
         "email": email,
         "token": token,
@@ -420,13 +427,19 @@ async fn restore_session_command(
         .map_err(|_| "Не удалось прочитать сохранённый аккаунт".to_string())?;
     let data: Value = serde_json::from_str(&contents)
         .map_err(|_| "Некорректные данные сохранённого аккаунта".to_string())?;
+    let backend_url = backend_config::load()?;
+    if !backend_config::matches_remembered(&data, &backend_url) {
+        disable_autostart_if_enabled(&app)?;
+        return Ok(None);
+    }
+
     let email = data["email"].as_str()
         .filter(|value| !value.is_empty() && value.len() <= 254
             && !value.contains(['\n', '\r']))
         .ok_or_else(|| "Некорректные данные сохранённого аккаунта".to_string())?
         .to_string();
 
-    start_agent(&app, &state, &json!({
+    start_agent(&app, &state, &backend_url, &json!({
         "mode": "restore",
         "email": &email
     }))?;
@@ -442,6 +455,7 @@ async fn register_command(
     confirm_password: String,
 ) -> Result<Value, String> {
     auth_request(
+        &backend_config::load()?,
         "/auth/register",
         json!({
             "email": email.trim(),
@@ -459,12 +473,12 @@ fn saved_authorization_directory() -> Result<PathBuf, String> {
     Ok(PathBuf::from(base).join("RemotePcAgent"))
 }
 
-fn save_remembered_account(email: &str) -> Result<(), String> {
+fn save_remembered_account(email: &str, backend_url: &str) -> Result<(), String> {
     let directory = saved_authorization_directory()?;
     fs::create_dir_all(&directory)
         .map_err(|error| format!("Не удалось создать каталог авторизации: {}", error))?;
 
-    let data = json!({ "email": email });
+    let data = json!({ "email": email, "backendUrl": backend_url });
     let temporary = directory.join("remembered-account.tmp");
     let destination = directory.join("remembered-account.json");
 
