@@ -110,7 +110,7 @@ public final class LocalWebRtcSignallingBridge {
             this.viewerId = viewerId;
         }
 
-        private void connect() {
+        private synchronized void connect() {
             if (cancelled.get() || clients.get(viewerId) != this) {
                 return;
             }
@@ -129,8 +129,10 @@ public final class LocalWebRtcSignallingBridge {
             }
             try {
                 retryExecutor.schedule(() -> {
-                    if (!cancelled.get() && clients.get(viewerId) == this && client == failed) {
-                        connect();
+                    synchronized (ViewerConnection.this) {
+                        if (!cancelled.get() && clients.get(viewerId) == this && client == failed) {
+                            connect();
+                        }
                     }
                 }, RETRY_DELAY_MS, TimeUnit.MILLISECONDS);
             } catch (RuntimeException ex) {
@@ -138,7 +140,7 @@ public final class LocalWebRtcSignallingBridge {
             }
         }
 
-        private void stop() {
+        private synchronized void stop() {
             cancelled.set(true);
             LocalClient current = client;
             client = null;

@@ -44,9 +44,11 @@ public class VideoStreamService {
 
         gstreamerManager.stop();
 
-        AgentLog.success(
-                "Видеопоток остановлен"
-        );
+        if (!gstreamerManager.isRunning()) {
+            AgentLog.success(
+                    "Видеопоток остановлен"
+            );
+        }
     }
 
     public synchronized boolean isRunning() {
