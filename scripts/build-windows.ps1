@@ -240,6 +240,12 @@ try {
             Select-Object FullName, Length, LastWriteTime |
             Format-List
 
+        Write-Host "`n=== NSIS RESOURCE MANIFEST ===" -ForegroundColor Cyan
+
+        & (Join-Path $PSScriptRoot "New-NsisResourceManifest.ps1") `
+            -ReleaseDirectory $release `
+            -InstallerPath $installers[0].FullName
+
         Get-FileHash $installers[0].FullName -Algorithm SHA256 |
             Format-List
     }
